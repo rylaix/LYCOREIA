@@ -11,6 +11,19 @@ namespace Lycoreia.Text
     {
         static string P(string en, string ru, string es) => CoopText.Pick(en, ru, es);
 
+        // ---- controller: on-screen keyboard and launcher (2026-12-18)
+        public static string OskTitle => P("Type with the controller", "Ввод с геймпада", "Escribe con el mando");
+        public static string OskSpace => P("Space", "Пробел", "Espacio");
+        public static string OskDelete => P("Delete", "Стереть", "Borrar");
+        public static string OskDone => P("Done", "Готово", "Listo");
+        public static string OskShift => P("Shift", "Регистр", "Mayús");
+        public static string OskHint(string type, string delete, string space, string shift, string layout, string done, string cancel) => string.Format(P(
+            "{0} type    {1} delete    {2} space    {3} shift    {4} layout    {5} done    {6} cancel",
+            "{0} ввод    {1} стереть    {2} пробел    {3} регистр    {4} раскладка    {5} готово    {6} отмена",
+            "{0} escribir    {1} borrar    {2} espacio    {3} mayús    {4} teclado    {5} listo    {6} cancelar"), type, delete, space, shift, layout, done, cancel);
+        public static string PadOpenHint(string glyph) => string.Format(P("{0} open", "{0} открыть", "{0} abrir"), glyph);
+        public static string PadMenuHint(string select, string back) => string.Format(P("{0} select    {1} back", "{0} выбрать    {1} назад", "{0} elegir    {1} volver"), select, back);
+
         // ---- shared
         public static string Back => P("Back", "Назад", "Regresar");
         public static string TabJobs => P("Jobs", "Задания", "Tareas");

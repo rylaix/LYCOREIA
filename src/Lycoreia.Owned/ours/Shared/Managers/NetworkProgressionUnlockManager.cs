@@ -153,29 +153,31 @@ internal static class NetworkProgressionUnlockManager
             // Shop-bought vac/ranch skins: a guest purchase is executed on the host, so ownership
             // only ever lands in the host's inventory unless it is shared here.
             var paletteDirector = SceneContext.Instance ? SceneContext.Instance.PaletteDirector : null;
-            var paletteList = paletteDirector ? paletteDirector!._palettes?.items : null;
+            var unresolved = 0;
             foreach (var referenceId in packet.OwnedPalettes)
             {
                 KnownPalettes.Add(referenceId);
-                if (paletteList == null || paletteDirector!.IsOwnedByReferenceId(referenceId))
+                if (!paletteDirector || paletteDirector!.IsOwnedByReferenceId(referenceId))
                     continue;
 
-                foreach (var palette in paletteList)
+                var palette = FindPalette(paletteDirector, referenceId);
+                if (!palette)
                 {
-                    if (!palette || palette.ReferenceId != referenceId)
-                        continue;
-                    try
-                    {
-                        paletteDirector.SetOwned(palette);
-                        changed = true;
-                    }
-                    catch (Exception ex)
-                    {
-                        OwnedLog.LogWarning($"Could not grant skin {referenceId}: {ex.Message}");
-                    }
-                    break;
+                    unresolved++;
+                    continue;
+                }
+                try
+                {
+                    paletteDirector.SetOwned(palette);
+                    changed = true;
+                }
+                catch (Exception ex)
+                {
+                    OwnedLog.LogWarning($"Could not grant skin {referenceId}: {ex.Message}");
                 }
             }
+            if (unresolved > 0)
+                DiagLog.LogDiagnostic("progression", "palettes-unresolved", $"count={unresolved}");
         }
         finally
         {
@@ -197,6 +199,29 @@ internal static class NetworkProgressionUnlockManager
         return changed;
     }
 
+    /// <summary>A skin by reference id: the director's main list first, then every skin it knows by pedia entry.</summary>
+    private static Il2CppMonomiPark.SlimeRancher.Ranch.Palette? FindPalette(Il2CppMonomiPark.SlimeRancher.Ranch.PaletteDirector director, string referenceId)
+    {
+        try
+        {
+            var list = director._palettes?.items;
+            if (list != null)
+                foreach (var palette in list)
+                    if (palette && palette.ReferenceId == referenceId)
+                        return palette;
+            var byPedia = director._palettesByPediaId;
+            if (byPedia != null)
+                foreach (var kv in byPedia)
+                    if (kv.Value && kv.Value.ReferenceId == referenceId)
+                        return kv.Value;
+        }
+        catch
+        {
+            // a skin list that is not loaded yet: the next snapshot retries
+        }
+        return null;
+    }
+
     private static bool Collect(List<int> blueprints, List<ProgressionUnlocksPacket.AppearanceUnlock> appearances,
         List<string> ownedPalettes)
     {
@@ -204,8 +229,21 @@ internal static class NetworkProgressionUnlockManager
         var paletteList = paletteDirector ? paletteDirector!._palettes?.items : null;
         if (paletteList != null)
             foreach (var palette in paletteList)
-                if (palette && !string.IsNullOrEmpty(palette.ReferenceId) && paletteDirector!.IsOwned(palette))
+                if (palette && !string.IsNullOrEmpty(palette.ReferenceId) && paletteDirector!.IsOwned(palette) && !ownedPalettes.Contains(palette.ReferenceId))
                     ownedPalettes.Add(palette.ReferenceId);
+        // The owned set itself (PaletteInventoryModel) also holds skins that are not in the director's main list.
+        try
+        {
+            var owned = paletteDirector ? paletteDirector!._paletteInventoryModel?._ownedPalettes : null;
+            if (owned != null)
+                foreach (var kv in owned)
+                    if (kv.Value && !string.IsNullOrEmpty(kv.Value.ReferenceId) && !ownedPalettes.Contains(kv.Value.ReferenceId))
+                        ownedPalettes.Add(kv.Value.ReferenceId);
+        }
+        catch (Exception ex)
+        {
+            OwnedLog.LogWarning($"Could not read the owned skins: {ex.Message}");
+        }
 
         var gadgets = GameState?.GadgetsModel;
         var director = SceneContext.Instance ? SceneContext.Instance.SlimeAppearanceDirector : null;

@@ -110,6 +110,9 @@ namespace Lycoreia.Actors
             _zones.Add((r.pos, now + DurationSeconds)); return true;
         }
         public bool Blocks(Vec3 pos, double now) { _zones.RemoveAll(z => z.until <= now); return _zones.Any(z => HostSpawnBudget.Dist(z.pos, pos) <= Radius); }
+        /// <summary>The host only refuses wild slimes and animals (RefusedWild), so only those wait out a zone. Items (plorts, produce,
+        /// resource-node yields) are never wild-capped by the host and must not be dropped here.</summary>
+        public bool Blocks(Vec3 pos, double now, SpawnClass cls) => cls != SpawnClass.Item && Blocks(pos, now);
         public void Reset() { _zones.Clear(); _recent.Clear(); }
     }
 

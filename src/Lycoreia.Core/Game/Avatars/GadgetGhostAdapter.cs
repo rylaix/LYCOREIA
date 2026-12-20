@@ -82,7 +82,7 @@ namespace Lycoreia.Game.Avatars
                     Mod.Diagnostics?.Record("players", "build-ghost-sent", $"enabled=true; type={typeId}; valid={m.Valid}; position={m.Position}");
                 _lastSentEnabled = true; _lastSentGadget = typeId;
             }
-            catch (Exception e) { Rl.Warn("publish", "build preview publish failed: " + e.Message); }
+            catch (Exception e) { _localItem = null; Rl.Warn("publish", "build preview publish failed: " + e.Message); }
         }
 
         static GadgetItem Factory()

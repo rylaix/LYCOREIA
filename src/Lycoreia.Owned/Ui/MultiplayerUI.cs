@@ -66,7 +66,10 @@ internal sealed partial class MultiplayerUI : MonoBehaviour
     private static bool menuButtonsRegistered;
     private static bool launcherFailed;
     private static RectTransform? launcher;
-    private static bool launcherShown;
+    private static GameObject? launcherHint;
+    private static bool launcherShown, launcherHintShown;
+    private static string? lastTop;
+    private static readonly HashSet<string> topsLogged = new();
 
     /// <summary>Creates the "Multiplayer" launcher button (shown over the main menu and the pause menu).</summary>
     internal static void RegisterMenuButtons()
@@ -119,7 +122,11 @@ internal sealed partial class MultiplayerUI : MonoBehaviour
                 Text = "Multiplayer", FontSize = 28f, Color = UiColor.TextButton, Alignment = Il2CppTMPro.TextAlignmentOptions.Center,
                 Size = new Vector2(labelWidth, 64f), Position = new Vector2(labelX, 0f)
             });
+            var hint = new UiText { Text = string.Empty, FontSize = 18f, Color = UiColor.TextGeneral, Alignment = Il2CppTMPro.TextAlignmentOptions.Center, Size = new Vector2(260f, 26f), Position = new Vector2(0f, 48f) };
+            button.Children.Add(hint);
             launcher = button.Render(UiCanvas.Root);
+            launcherHint = hint.Rendered ? hint.Rendered!.gameObject : null;
+            if (launcherHint) launcherHint!.SetActive(false);
             launcher!.anchorMin = launcher.anchorMax = Vector2.zero;
             launcher.pivot = Vector2.zero;
             launcher.anchoredPosition = new Vector2(40f, 40f);
@@ -143,14 +150,67 @@ internal sealed partial class MultiplayerUI : MonoBehaviour
                 var scene = SceneContext.Instance;
                 var inGame = scene != null && scene.Player != null;
                 var top = UIDisplayManager.Instance?._lastState?.TopFocus?.Name;
-                show = inGame ? top == "Pause" : top == "MainMenu";
+                if (top != lastTop)
+                {
+                    lastTop = top;
+                    // the button stayed hidden for one player; the next log says which focus the native menu really had
+                    OwnedLog.LogDiagnostic("menu", "top-focus", $"top={top ?? "(none)"}; inGame={inGame}");
+                    if (top != null && topsLogged.Count < 40 && topsLogged.Add(top)) Log.Info($"native menu focus: {top} (inGame={inGame})");
+                }
+                // A main menu with no readable focus still gets the button (the focus state is empty before the first menu push).
+                show = inGame ? top == "Pause" : top == "MainMenu" || (top == null && MainMenuSceneLoaded());
             }
         }
         catch { show = false; }
+        OpenByShortcut(show);
+        UpdateLauncherHint(show);
         if (show == launcherShown) return;
         launcherShown = show;
         launcher!.gameObject.SetActive(show);
         if (show) UiCanvas.EnsureEventSystem();
+    }
+
+    private static bool MainMenuSceneLoaded()
+    {
+        try { return UnityEngine.SceneManagement.SceneManager.GetSceneByName("MainMenuUI").isLoaded; } catch { return false; }
+    }
+
+    /// <summary>
+    /// The menu without the mouse: the pad's View/Select button while the launcher is up, F8 on the main menu or the pause menu.
+    /// F8 also works when the launcher itself is not shown (the button never appeared for one player).
+    /// </summary>
+    private static void OpenByShortcut(bool launcherUp)
+    {
+        try
+        {
+            if (LycoreiaMenu.IsOpen || GamepadKeyboard.IsOpen || InputGate.Blocked) return;
+            var pad = PadInput.Pad;
+            if (launcherUp && pad != null && pad.selectButton.wasPressedThisFrame) { LycoreiaMenu.OpenMenu(); return; }
+            var keyboard = Keyboard.current;
+            if (keyboard == null || !keyboard.f8Key.wasPressedThisFrame) return;
+            var scene = SceneContext.Instance;
+            bool inGame = scene != null && scene.Player != null;
+            if (launcherUp || (inGame ? Lycoreia.Game.Hooks.GameMenus.NativePaused : MainMenuSceneLoaded()))
+            {
+                Log.Info("multiplayer menu opened with F8");
+                LycoreiaMenu.OpenMenu();
+            }
+        }
+        catch { }
+    }
+
+    private static void UpdateLauncherHint(bool launcherUp)
+    {
+        if (!launcherHint) return;
+        bool want = launcherUp && PadInput.Active;
+        if (want == launcherHintShown) return;
+        launcherHintShown = want;
+        if (want)
+        {
+            var t = launcherHint!.GetComponent<Il2CppTMPro.TextMeshProUGUI>();
+            if (t) t!.text = Lycoreia.Text.MenuText.PadOpenHint(PadInput.Glyph("select"));
+        }
+        launcherHint!.SetActive(want);
     }
 
     private void Awake()
@@ -181,6 +241,7 @@ internal sealed partial class MultiplayerUI : MonoBehaviour
         var keyboard = Keyboard.current;
         if (keyboard != null && keyboard.f5Key.wasPressedThisFrame) ChatHidden = !ChatHidden;
         DirectLaunch.Pump();
+        GamepadKeyboard.Tick();
         LycoreiaMenu.Tick();
         UpdateLauncher();
         ChatHud.Update(this);

@@ -47,6 +47,12 @@ namespace Lycoreia.Game.Hooks
             try
             {
                 if (!HookGuard.Active) { reason = "not in a session"; return false; }
+                if (go != null && ReplicaSpawnGuard.Inside(out var replicaSource))
+                {
+                    // made by a replica's own behaviour: the owner's copy of that behaviour spawns the real one
+                    ReplicaSpawnGuard.Note(replicaSource, go.name);
+                    DropLocally(go); reason = "spawned by a replica's behaviour"; return false;
+                }
                 if (Applying.Active) { reason = "applying network state"; return false; }
                 if (go == null) { reason = "no object"; return false; }
                 var actor = go.GetComponent<IdentifiableActor>(); if (actor == null || actor._model == null) { reason = "not an actor"; return false; }
@@ -57,7 +63,11 @@ namespace Lycoreia.Game.Hooks
                 if (!exempt && GameActorWorld.IsChicken(model.ident) && !ChickenAllowed(p, ranch, typeId)) { DropLocally(go); reason = "chicken cap"; return false; }
                 var e = new ActorEntry { Id = model.actorId.Value, TypeId = typeId, Scene = SceneGroups.IdOf(model.sceneGroup), Position = p, Rotation = new Quat(rot.x, rot.y, rot.z, rot.w), Kind = exempt ? SpawnKind.VacShot : ranch ? SpawnKind.Ranch : SpawnKind.Normal };
                 SlimeRadiance.Fill(e, model);                                                                // vac shots of radiant ammo are radiant already
-                if (e.Kind == SpawnKind.Normal && Mod.IsGuest && Mod.Actors.Backoff.Blocks(p, Time.unscaledTimeAsDouble)) { DropLocally(go); reason = "host refused spawns here a moment ago"; return false; }
+                if (e.Kind == SpawnKind.Normal && Mod.IsGuest && Mod.Actors.Backoff.Blocks(p, Time.unscaledTimeAsDouble, GameActorWorld.ClassOf(model.ident)))
+                {
+                    Mod.Diagnostics?.Record("actors", "spawn-dropped", $"id={e.Id}; type={model.ident?.name}; reason=backoff; at=({p.X:0.0},{p.Y:0.0},{p.Z:0.0})");
+                    DropLocally(go); reason = "host refused spawns here a moment ago"; return false;
+                }
                 if (!Mod.Actors.GuestMayPublish(e.Id))
                 {
                     // the guest allocator is not inside our block yet (before the snapshot) or was moved out: the host would refuse this id
@@ -137,6 +147,7 @@ namespace Lycoreia.Game.Hooks
                 {
                     if (_suppressedLogged.Count < 4096 && _suppressedLogged.Add(id)) Note("destroy-suppressed", id, e, source, actorObj);                      // once per actor: some sources retry every frame
                     if (GameActorWorld.IsTarr(actorObj) && !GameActorWorld.IsCullSource(source) && Mod.Actors.RequestKill(id)) Note("destroy-kill-requested", id, e, source, actorObj);   // a non-owner killed a Tarr: the owner runs the destroy
+                    if (source != null && source.StartsWith("DestroyOnTouching", StringComparison.Ordinal)) ActorRuntime.NoteTouchDestroySuppressed(id);   // this copy will never try again
                     return false;                                                                                                                              // non-owner: suppressed
                 }
                 Note("destroy-published", id, e, source, actorObj);

@@ -6,6 +6,10 @@ namespace Lycoreia.Text
     {
         static string P(string en, string ru, string es) => CoopText.Pick(en, ru, es);
 
+        // ---- in game
+        public static string ComponentsRecoveredTitle => P("Upgrade components restored", "Компоненты улучшений возвращены", "Componentes de mejora recuperados");
+        public static string ComponentsRecoveredBody(string list) => string.Format(P("Missing from Treasure Pods opened earlier: {0}.", "Не хватало компонентов из уже открытых сокровищниц: {0}.", "Faltaban componentes de vainas de tesoro ya abiertas: {0}."), list);
+
         // ---- menu input checks
         public static string PortRange => P("The port must be a number from 1 to 65535.", "Порт должен быть числом от 1 до 65535.", "El puerto debe ser un número entre 1 y 65535.");
         public static string BadJoinCode => P("That join code is not valid.", "Этот код не подходит.", "Ese código no es válido.");

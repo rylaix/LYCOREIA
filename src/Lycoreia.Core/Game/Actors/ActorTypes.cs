@@ -15,6 +15,9 @@ namespace Lycoreia.Game
     {
         static readonly Dictionary<int, string> _idToRef = new Dictionary<int, string>(); static readonly Dictionary<string, int> _refToId = new Dictionary<string, int>();
         static readonly Dictionary<int, IdentifiableType> _typeCache = new Dictionary<int, IdentifiableType>();
+        // type asset -> id; the entry holds the wrapper so the asset pointer stays unique while cached (2026-12-18: IdOf read ReferenceId,
+        // a native call plus a string copy, for every actor of every census sweep)
+        static readonly Dictionary<IntPtr, (IdentifiableType type, int id)> _idByType = new Dictionary<IntPtr, (IdentifiableType, int)>();
         public static int Count => _idToRef.Count;
 
         static Il2CppSystem.Collections.Generic.Dictionary<string, IdentifiableType> Table => GameContext.Instance?.LookupDirector?._identifiableTypeByRefId;
@@ -27,16 +30,16 @@ namespace Lycoreia.Game
             // gadget and decoration definitions (inventory counts, placed gadgets) even when the lookup table does not list them
             var known = new HashSet<string>(keys); foreach (var g in Gadgets().Keys) if (known.Add(g)) keys.Add(g);
             keys.Sort(StringComparer.Ordinal);
-            _idToRef.Clear(); _refToId.Clear(); _typeCache.Clear(); int id = 1;
+            _idToRef.Clear(); _refToId.Clear(); _typeCache.Clear(); _idByType.Clear(); int id = 1;
             foreach (var k in keys) { _idToRef[id] = k; _refToId[k] = id; msg.Types.Add(new TypeEntry { Id = id, ReferenceId = k }); id++; }
             return msg;
         }
         public static void Apply(ActorTypeRegistry m)
         {
-            _idToRef.Clear(); _refToId.Clear(); _typeCache.Clear();
+            _idToRef.Clear(); _refToId.Clear(); _typeCache.Clear(); _idByType.Clear();
             foreach (var t in m.Types) { _idToRef[t.Id] = t.ReferenceId; _refToId[t.ReferenceId] = t.Id; }
         }
-        public static void Clear() { _idToRef.Clear(); _refToId.Clear(); _typeCache.Clear(); }
+        public static void Clear() { _idToRef.Clear(); _refToId.Clear(); _typeCache.Clear(); _idByType.Clear(); }
 
         static Dictionary<string, IdentifiableType> _gadgets;
         /// <summary>Every loaded GadgetDefinition asset by reference id (cached once found).</summary>
@@ -63,7 +66,13 @@ namespace Lycoreia.Game
             if (type == null) { Log.Debug($"actor type {id} ({r}) is not known to this game build"); return false; }
             _typeCache[id] = type; return true;
         }
-        public static int IdOf(IdentifiableType type) => type != null && _refToId.TryGetValue(type.ReferenceId, out var id) ? id : 0;
+        public static int IdOf(IdentifiableType type)
+        {
+            if (type == null) return 0;
+            var ptr = type.Pointer; if (_idByType.TryGetValue(ptr, out var c)) return c.id;
+            if (!_refToId.TryGetValue(type.ReferenceId, out var id)) return 0;                // unknown types are not cached: a later registry may add them
+            _idByType[ptr] = (type, id); return id;
+        }
     }
 
     /// <summary>Scene group to wire id: a stable hash of its reference id (the game assigns no id we can send).</summary>

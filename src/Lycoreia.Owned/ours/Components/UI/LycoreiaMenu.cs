@@ -229,6 +229,9 @@ internal sealed partial class LycoreiaMenu
     {
         if (_isOpen) OwnedLog.LogDiagnostic("menu", "menu-close", "page=" + page + "; " + InputGate.PointerReport());
         InputGate.Typing(false, false);
+        InputGate.Set("pad-menu", false);
+        padNav.Hide();
+        if (GamepadKeyboard.IsOpen) GamepadKeyboard.Close(false);
         lockedInput = null;
         if (!_isOpen)
             return;
@@ -327,6 +330,9 @@ internal sealed partial class LycoreiaMenu
         if (probePending) { probePending = false; OwnedLog.LogDiagnostic("menu", "raycast-probe", TopHit()); }
         KeepInputFocus();
         InputGate.Typing(IsTyping(), false);                                                    // 2.1: keys typed here never reach the game or the pause menu
+        // 2026-12-18: controller. While the pad drives our menu the native menu underneath must not move or submit with it.
+        if (GamepadKeyboard.IsOpen) { padNav.Hide(); InputGate.Set("pad-menu", false); }
+        else InputGate.Set("pad-menu", padNav.Tick(content, OnCloseUIPressed, field => GamepadKeyboard.Edit(field, FocusForTyping)));
         UpdateFocusHighlight();
         UpdatePickerDrag();
 
@@ -338,7 +344,7 @@ internal sealed partial class LycoreiaMenu
 
         // Live state (connecting -> connected, auto host result, player list) without losing typing focus.
         var current = ComputeSignature();
-        if (current == signature || IsTyping() || pickerDrag != PickerPart.None)
+        if (current == signature || IsTyping() || GamepadKeyboard.IsOpen || pickerDrag != PickerPart.None)
             return;
         Rebuild();
     }
@@ -394,6 +400,18 @@ internal sealed partial class LycoreiaMenu
 
     private TMP_InputField? lockedInput;
     private int lockedLostFrames;
+    private readonly GamepadNav padNav = new();
+
+    /// <summary>Steam's floating keyboard types into the focused field: give it focus and keep it, as a mouse click on it would.</summary>
+    [HideFromIl2Cpp]
+    private void FocusForTyping(TMP_InputField field)
+    {
+        lockedInput = field;
+        lockedLostFrames = 0;
+        if (EventSystem.current) EventSystem.current.SetSelectedGameObject(field.gameObject);
+        field.ActivateInputField();
+        field.MoveTextEnd(false);
+    }
 
     /// <summary>
     /// A clicked text field keeps keyboard focus until the player clicks elsewhere or presses Enter/Esc/Tab:
@@ -470,7 +488,7 @@ internal sealed partial class LycoreiaMenu
         var players = string.Join(",", Roster.GetAllPlayers().Select(p => p.Username));
         return $"{page}|{joinByCode}|{InGame}|{ModFacade.Client.IsConnecting}|{ModFacade.Client.IsConnected}|" +
                $"{ModFacade.Server.IsRunning}|{players}|{ui?.HostJoinCode}|{ui?.IsHostAutoInProgress}|" +
-               $"{ui?.HostAutoStage}|{ui?.HostAutoError}|{ui?.HostAutoWarning}|{ui?.HostCodePending}|{ui?.HostLetIn}|{Lycoreia.Mod.Session?.PunchWaiting}|{Lycoreia.Mod.Session?.Route}|{joinSteam}|{Lycoreia.SteamNet.Unavailable}|{Lycoreia.Mod.Session?.LetInCode}|{string.Join(",", Lycoreia.SteamNet.FriendsHosting.Select(f => f.Name + f.Code))}|{ui?.NativeLastError}|{notice}|{DirectLaunch.StatusText}|{DirectLaunch.LastError}|{Lycoreia.Mod.Update?.Kind}|{CoopSignature()}";
+               $"{ui?.HostAutoStage}|{ui?.HostAutoError}|{ui?.HostAutoWarning}|{ui?.HostCodePending}|{ui?.HostLetIn}|{Lycoreia.Mod.Session?.PunchWaiting}|{Lycoreia.Mod.Session?.Route}|{joinSteam}|{Lycoreia.SteamNet.Unavailable}|{Lycoreia.Mod.Session?.LetInCode}|{string.Join(",", Lycoreia.SteamNet.FriendsHosting.Select(f => f.Name + f.Code))}|{ui?.NativeLastError}|{notice}|{DirectLaunch.StatusText}|{DirectLaunch.LastError}|{Lycoreia.Mod.Update?.Kind}|{CoopSignature()}|{PadInput.Active}";
     }
 
     [HideFromIl2Cpp]
@@ -650,6 +668,8 @@ internal sealed partial class LycoreiaMenu
             rows.Add(Label(notice, UiColor.TextCategory));
 
         rows.Add(Button(MenuText.Close, Close, alternative: true));
+        if (PadInput.Active)
+            rows.Add(Text(MenuText.PadMenuHint(PadInput.Glyph("buttonSouth"), PadInput.Glyph("buttonEast")), RowWidth, 30f, 18f, UiColor.TextGeneral, TextAlignmentOptions.Center));
 
         // Stack rows top to bottom (a simple fixed stack): positions are
         // relative to the panel centre, and the panel grows to fit its rows.

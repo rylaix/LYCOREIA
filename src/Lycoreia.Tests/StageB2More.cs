@@ -17,7 +17,7 @@ namespace Lycoreia.Tests
             T.Test("gordo rewards/ledger: pays at most once; a pending burst pays when the gordo loads; a thrown payout is uncertain unless nothing spawned", () =>
             {
                 var l = new GordoRewardLedger();
-                T.True(l.TryBegin("g1")); T.False(l.TryBegin("g1"), "already running"); l.Complete("g1"); T.True(l.HasGiven("g1")); T.False(l.TryBegin("g1"), "never re-paid");
+                l.MarkPending("g1"); T.True(l.HasPending("g1")); T.True(l.TryBegin("g1")); T.False(l.TryBegin("g1"), "already running"); l.Complete("g1"); T.False(l.HasPending("g1")); T.True(l.HasGiven("g1")); T.False(l.TryBegin("g1"), "never re-paid");
                 l.MarkPending("g2"); T.True(l.HasPending("g2")); T.True(l.TryBegin("g2")); T.True(l.InProgress("g2")); l.Fail("g2", 0); T.True(l.HasPending("g2"), "nothing spawned: safe retry"); T.False(l.IsUncertain("g2"));
                 T.True(l.TryBegin("g2")); l.Fail("g2", null); T.True(l.IsUncertain("g2")); T.False(l.HasPending("g2")); T.False(l.TryBegin("g2"), "uncertain: no retry");
                 T.True(l.TryBegin("g3")); l.Fail("g3", 2); T.True(l.IsUncertain("g3"), "something spawned: uncertain");

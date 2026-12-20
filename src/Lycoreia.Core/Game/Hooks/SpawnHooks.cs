@@ -176,7 +176,9 @@ namespace Lycoreia.Game.Hooks
                 if (l && !local)
                 {
                     var remoteAction = RanchProtection.OnFallTrigger(protectedRanch, false, false, lethalSea);
-                    LogFall(collider, ident, l, before, before, protectedRanch, false, false, triggerName, remoteAction.ToString());
+                    bool killRequested = lethalSea && !protectedRanch && GameActorWorld.IsTarr(go) && Mod.Actors != null && Mod.Actors.RequestKill(l.Id);
+                    LogFall(collider, ident, l, before, before, protectedRanch, false, false, triggerName,
+                        killRequested ? "kill-requested" : remoteAction.ToString());
                     return false; // a replica waits for its owner's authoritative destroy or ranch rescue
                 }
                 if (lethalSea)

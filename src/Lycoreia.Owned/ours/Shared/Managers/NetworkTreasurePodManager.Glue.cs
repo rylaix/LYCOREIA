@@ -8,7 +8,7 @@ namespace Lycoreia.Owned.Shared.Managers;
 /// <summary>In-memory form of a pod message as the owned manager uses it; converts to and from the wire message.</summary>
 internal sealed class TreasurePodPacket
 {
-    public int ID; public uint RequestId; public bool IsRejectedResponse, ClientActivated; public RewardSnapshot Rewards = new();
+    public int ID; public uint RequestId; public bool IsRejectedResponse, ClientActivated; public RewardSnapshot Rewards = new(); public string PodKey = string.Empty;
 
     internal sealed class RewardSnapshot
     {
@@ -28,8 +28,8 @@ internal sealed class TreasurePodPacket
         };
     }
 
-    public static implicit operator PodOpen(TreasurePodPacket p) => new PodOpen { PodId = p.ID, RequestId = p.RequestId, Rejected = p.IsRejectedResponse, ClientActivated = p.ClientActivated, Rewards = (p.Rewards ?? new RewardSnapshot()).ToWire() };
-    public static TreasurePodPacket From(PodOpen m) => new TreasurePodPacket { ID = m.PodId, RequestId = m.RequestId, IsRejectedResponse = m.Rejected, ClientActivated = m.ClientActivated, Rewards = RewardSnapshot.FromWire(m.Rewards) };
+    public static implicit operator PodOpen(TreasurePodPacket p) => new PodOpen { PodId = p.ID, RequestId = p.RequestId, Rejected = p.IsRejectedResponse, ClientActivated = p.ClientActivated, Rewards = (p.Rewards ?? new RewardSnapshot()).ToWire(), PodKey = p.PodKey ?? string.Empty };
+    public static TreasurePodPacket From(PodOpen m) => new TreasurePodPacket { ID = m.PodId, RequestId = m.RequestId, IsRejectedResponse = m.Rejected, ClientActivated = m.ClientActivated, Rewards = RewardSnapshot.FromWire(m.Rewards), PodKey = m.PodKey ?? string.Empty };
     /// <summary>Converts through the wire message (used by the owned test-flavour self check).</summary>
     public static TreasurePodPacket From(TreasurePodPacket p) => From((PodOpen)p);
 }
@@ -48,7 +48,7 @@ internal static partial class NetworkTreasurePodManager
         Mod.Node.On<PodOpen>(Side.Host, (c, m) =>
         {
             if (m.ClientActivated && m.Rejected) HandleGuestActivationDeclined(m.PodId, c.Sender);
-            else if (m.ClientActivated) HandleGuestActivationReport(m.PodId, TreasurePodPacket.RewardSnapshot.FromWire(m.Rewards), c.Sender);
+            else if (m.ClientActivated) HandleGuestActivationReport(m.PodId, TreasurePodPacket.RewardSnapshot.FromWire(m.Rewards), c.Sender, m.PodKey);
             else HandleGuestOpenRequest(m.PodId, m.RequestId, c.Sender);
             return Verdict.Reject;                                                                              // never relayed as committed state
         });

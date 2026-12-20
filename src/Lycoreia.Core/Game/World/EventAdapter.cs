@@ -35,7 +35,9 @@ namespace Lycoreia.Game.World
         static Il2CppMonomiPark.SlimeRancher.Map.MapDirector _fallbackDirector;
         static MapNodeActivator[] LoadedMapNodes(double now) { if (_mapNodes == null || now >= _nextNodeScan) { _mapNodes = UnityEngine.Object.FindObjectsOfType<MapNodeActivator>(); _nextNodeScan = now + 5; } return _mapNodes; }
 
-        public static bool IsSynced(string key) => key != null && Synced.Contains(key);
+        /// <summary>Keys raised by world-progress code (SharedEventScope) that are not on the fixed list; learned the first time they are raised on this seat.</summary>
+        static readonly SharedEventKeys Learned = new SharedEventKeys();
+        public static bool IsSynced(string key) => key != null && (Synced.Contains(key) || Learned.Contains(key));
         static EventDirector Dir { get { try { return SceneContext.Instance != null ? SceneContext.Instance.eventDirector : null; } catch { return null; } } }
         static bool ModelReady(EventDirector d) { try { return d != null && d._model != null; } catch { return false; } }
 
@@ -68,12 +70,15 @@ namespace Lycoreia.Game.World
         public static void OnLocalRaise(EventDirector d, IGameEvent ev)
         {
             if (!Mod.IsNetworkActive || Applying.Active || ev == null || _sync == null) return;
-            string key = ev.EventKey; if (key != null && _seenKeys.Add(key)) Mod.Diagnostics?.Record("world", "event-key-seen", $"key={key}; data={ev.DataKey}; synced={IsSynced(key)}");
+            string key = ev.EventKey;
+            bool sharedRaiser = SharedEventScope.Active;
+            if (sharedRaiser && key != null && !Synced.Contains(key) && Learned.Learn(key)) Mod.Diagnostics?.Record("world", "event-key-shared", $"key={key}; data={ev.DataKey}");
+            if (key != null && _seenKeys.Add(key)) Mod.Diagnostics?.Record("world", "event-key-seen", $"key={key}; data={ev.DataKey}; synced={IsSynced(key)}");
             // The native burst may finish after DoEat's postfix; publish that terminal
             // state through GordoSync rather than treating it as a generic event.
             if (key == "gordoBurst" && Mod.IsHost)
                 WorldRuntime.OnNativeGordoBurst(ev.DataKey);
-            if (!IsSynced(key)) return;
+            if (!SharedEventKeys.ShouldPublish(key != null && Synced.Contains(key), Learned.Contains(key), sharedRaiser)) return;
             int count = 0; try { var entry = d.GetRecordEntryForEvent(ev); count = entry != null ? entry.count : 0; } catch { }
             if (count <= 0) return;
             Mod.Diagnostics?.Record("world", "event-raised", $"key={key}; data={ev.DataKey}; count={count}");

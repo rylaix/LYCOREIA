@@ -70,7 +70,7 @@ namespace Lycoreia.Actors
             s.ServerStarted += Reset; s.ClientDisconnected += _ => Reset();
         }
 
-        public void Reset() { Arbiter.Reset(); Budget.Reset(); Captures.Reset(); Backoff.Reset(); Table.ClearDeferred(); _produceState.Clear(); }
+        public void Reset() { Arbiter.Reset(); Budget.Reset(); Captures.Reset(); Backoff.Reset(); Table.ClearDeferred(); _produceState.Clear(); _interestSent.Clear(); }
 
         string Me => _s.LocalId;
         Revision Stamp() => new Revision { Has = true, Value = _snap.NextWorldRevision() };
@@ -376,8 +376,20 @@ namespace Lycoreia.Actors
         public void SendInterest(ActorEntry e, float distance)
         {
             if (_s.IsHost) Arbiter.RegisterInterest(Me, e.Id, distance, (float)_now());
-            else if (_s.IsGuest) _s.Node.SendToHost(new ActorTransfer { ActorId = e.Id, Interest = true, InterestDistance = distance, NewOwner = Me });
+            else if (_s.IsGuest)
+            {
+                // The host keeps a claim for Arbiter.InterestTtlSeconds and never answers it, so one claim per actor per second is enough.
+                // Per-frame callers (a slime eyeing another seat's food, slime behaviour hooks) sent ~1000 claims a second in a four-player
+                // session (2026-11-30), which queued the reliable lane and delayed every capture approval behind them.
+                double now = _now();
+                if (_interestSent.TryGetValue(e.Id, out var at) && now - at < InterestResendSeconds) return;
+                if (_interestSent.Count >= MaxInterestSent) foreach (var k in _interestSent.Where(kv => now - kv.Value >= InterestResendSeconds).Select(kv => kv.Key).ToList()) _interestSent.Remove(k);
+                _interestSent[e.Id] = now;
+                _s.Node.SendToHost(new ActorTransfer { ActorId = e.Id, Interest = true, InterestDistance = distance, NewOwner = Me });
+            }
         }
+        public const double InterestResendSeconds = 1.0; const int MaxInterestSent = 4096;
+        readonly Dictionary<long, double> _interestSent = new Dictionary<long, double>();
 
         // =================================================================== local-origin publishing (called by hooks)
         /// <summary>A locally created actor: mark owned, record, broadcast. A guest's spawn goes to the host which relays it.</summary>
@@ -458,10 +470,18 @@ namespace Lycoreia.Actors
             }
         }
 
+        // 2026-12-18: the asking seat's copy is already gone (the game removed it), so a request never ends without a destroy. Seats that
+        // disagree on the owner during a hand-over used to drop it: the host rejected a request from the seat it thinks owns the actor,
+        // and a guest ignored a forward for an actor it no longer owns. Both now end in a host force destroy.
         Verdict HostKillRequest(Ctx c, ActorKillRequest m)
         {
             if (!Table.TryGet(m.ActorId, out var e) || e.IsGadget) return Verdict.Reject;
-            if (e.Owner == c.SenderId) return Verdict.Reject;                                                   // the owner kills by itself
+            bool bounced = m.RequesterId != c.SenderId;                                                         // a guest that does not own it sent our forward back
+            if (e.Owner == c.SenderId || (bounced && e.Owner != Me))
+            {
+                T("kill-request-owner-mismatch", $"id={m.ActorId}; owner={e.Owner}; from={c.SenderId}; requester={m.RequesterId}");
+                HostForceDestroy(m.ActorId); return Verdict.Accept;
+            }
             if (e.Owner == Me || string.IsNullOrEmpty(e.Owner)) { RunKill(m.ActorId, c.SenderId); return Verdict.Accept; }
             var p = _s.Node.FindByPlayer(e.Owner);
             if (p == null) { T("kill-request-orphan", $"id={m.ActorId}; owner={e.Owner}; from={c.SenderId}"); HostForceDestroy(m.ActorId); return Verdict.Accept; }
@@ -471,14 +491,26 @@ namespace Lycoreia.Actors
 
         void GuestKillRequest(ActorKillRequest m)
         {
-            if (!Table.TryGet(m.ActorId, out var e) || e.Owner != Me) { T("kill-request-ignored", $"id={m.ActorId}; owner={(Table.TryGet(m.ActorId, out var x) ? x.Owner : "?")}"); return; }
+            if (!Table.TryGet(m.ActorId, out var e)) { T("kill-request-ignored", $"id={m.ActorId}; owner=?"); return; }
+            if (e.Owner != Me)
+            {
+                // ownership moved before the forward arrived: hand it back, the host settles it (requester kept so it is not forwarded again)
+                T("kill-request-returned", $"id={m.ActorId}; owner={e.Owner}; requester={m.RequesterId}");
+                _s.Node.SendToHost(new ActorKillRequest { ActorId = m.ActorId, RequesterId = m.RequesterId == Me ? "" : m.RequesterId ?? "" });
+                return;
+            }
             RunKill(m.ActorId, m.RequesterId);
         }
 
         bool RunKill(long id, string from)
         {
             bool ran = false; try { using (Applying.Suspend()) ran = ExecuteKill(id); } catch { }          // lifted: the native destroy must be seen and published by the DestroyActor hook
-            if (!ran && _s.IsHost && Table.TryGet(id, out var e) && string.IsNullOrEmpty(e.Owner)) ran = HostForceDestroy(id);      // unowned entry without an object here
+            if (!ran && Table.TryGet(id, out var e))
+            {
+                // no object here to run the native kill on (unloaded or hibernated on this seat): remove the entry anyway
+                if (_s.IsHost) ran = HostForceDestroy(id);
+                else if (e.Owner == Me && PublishDestroy(id)) { _w.DestroyReplica(id); ran = true; }
+            }
             T(ran ? "kill-executed" : "kill-failed", $"id={id}; from={from}");
             return ran;
         }

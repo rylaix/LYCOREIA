@@ -194,6 +194,7 @@ namespace Lycoreia.Game
                 }
                 else ActorRuntime.Motion.Remove(e.Id);
                 if (locallyOwned) ActorRuntime.NoteOwned(e.Id);
+                if (locallyOwned && go != null) ActorRuntime.CheckTouchDestroyTakeover(e.Id);
                 ActorRuntime.OnLocalOwnership(e.Id, locallyOwned);
             }
             catch (Exception ex) { Log.Debug($"ownership for {e.Id}: {ex.Message}"); }
@@ -405,9 +406,10 @@ namespace Lycoreia.Game
             var list = new List<(Vec3, Vec3)>();
             try
             {
-                foreach (var cd in UnityEngine.Object.FindObjectsOfType<CellDirector>())
+                // cells are scene-placed: the cached list (inactive included, filtered here) replaces a full scan every 10 s (2026-12-18)
+                foreach (var cd in SceneObjectCache.All<CellDirector>(true, 60))
                 {
-                    if (cd == null || !cd.IsRanch) continue; var r = cd._Region_k__BackingField; if (r == null) continue;
+                    if (cd == null || !cd.IsRanch || !cd.gameObject.activeInHierarchy) continue; var r = cd._Region_k__BackingField; if (r == null) continue;
                     var b = r.Bounds; list.Add((W(b.center), W(b.size)));
                 }
             }

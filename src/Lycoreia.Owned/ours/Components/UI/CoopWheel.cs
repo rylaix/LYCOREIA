@@ -386,23 +386,31 @@ internal static class CoopWheel
         InputGate.Set("coop-box", true);
         if (EventSystem.current) EventSystem.current.SetSelectedGameObject(boxInput.gameObject);
         boxInput.ActivateInputField();
+        // 2026-12-18: opened from the pad (the wheel has a pad button): type with Steam's keyboard or ours
+        if (PadInput.Active)
+            GamepadKeyboard.Edit(boxInput, null, action == WheelAction.WriteJob ? WheelText.NewJobAt(target.label) : WheelText.NoteFor(target.label), _ => SubmitBox(), CloseBox);
     }
 
     private static void TickBox()
     {
-        var kb = Keyboard.current;
-        if (kb != null && kb.escapeKey.wasPressedThisFrame) { CloseBox(); UiFx.Play(UiCue.Cancel); return; }
-        if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) && Time.frameCount > boxOpenedFrame)
-        {
-            var text = CoopBoard.Clean(boxInput!.text, boxAction == WheelAction.WriteJob ? CoopBoard.MaxJobText : CoopBoard.MaxNoteText);
-            if (text.Length > 0) { if (boxAction == WheelAction.WriteJob) Pin(text, target); else Note(text, target); UiFx.Play(UiCue.Success); }
-            CloseBox(); return;
-        }
+        if (GamepadKeyboard.IsOpen) return;                                   // our on-screen keyboard owns the input until it closes
+        var kb = Keyboard.current; var pad = PadInput.Pad;
+        if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.buttonEast.wasPressedThisFrame && Time.frameCount > boxOpenedFrame)) { CloseBox(); UiFx.Play(UiCue.Cancel); return; }
+        if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) && Time.frameCount > boxOpenedFrame) { SubmitBox(); return; }
         if (boxInput && !boxInput!.isFocused) { if (EventSystem.current) EventSystem.current.SetSelectedGameObject(boxInput.gameObject); boxInput.ActivateInputField(); }
+    }
+
+    private static void SubmitBox()
+    {
+        if (!boxOpen) return;
+        var text = CoopBoard.Clean(boxInput!.text, boxAction == WheelAction.WriteJob ? CoopBoard.MaxJobText : CoopBoard.MaxNoteText);
+        if (text.Length > 0) { if (boxAction == WheelAction.WriteJob) Pin(text, target); else Note(text, target); UiFx.Play(UiCue.Success); }
+        CloseBox();
     }
 
     private static void CloseBox()
     {
+        if (GamepadKeyboard.IsOpen) GamepadKeyboard.Close(false);
         boxOpen = false; if (boxRoot) boxRoot!.SetActive(false);
         if (boxInput) boxInput!.DeactivateInputField(false);
         if (EventSystem.current && boxInput && EventSystem.current.currentSelectedGameObject == boxInput!.gameObject) EventSystem.current.SetSelectedGameObject(null);

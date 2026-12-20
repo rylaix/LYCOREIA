@@ -1,5 +1,65 @@
 # Changelog
 
+## [2.2.0] - 2026-12-20
+
+The first full release since 2.1.0, with everything from the 2.1.1 and 2.2.0 test builds. Other players now move like real players, slimes act the same on every screen, much more of the world is shared, the Lycoreia menus work with a controller, and a long list of bugs from your reports is fixed.
+
+Every player in a session needs 2.2.0: it does not join 2.1.0 or any test build.
+
+Download `Lycoreia-2.2.0.zip` and put `Mods/Lycoreia.dll` from the zip into the game's `Mods` folder on every PC. The SDK for mod authors did not change: `Lycoreia-SDK-2.1.0.zip` still works.
+
+Thanks to everyone who tested the 2.1.1 and 2.2.0 builds and sent logs.
+
+### New
+
+#### How other players move
+- Your friend's Beatrix no longer turns on the spot. When they look around, the head turns first, then the chest and shoulders, and the legs only step around after a big turn. Their feet stay planted while they look around and settle into a normal stance when they stop running.
+- The vacpack is held with both hands: the right hand on the grip, the left hand on the front handle. It points where the player aims, up, down or to the side, and the suction stream comes straight out of the nozzle.
+- Switching slots slides the front handle back and forth like a pump, as in first person.
+- Shots have weight: the vacpack kicks back into the shoulder, the nozzle jerks, and the coil and the nozzle spin while the coil flashes a colour. The nozzle also spins while vacuuming.
+- The Pulse Wave jolts the shoulders and the jetpack tips the body forward.
+- Fast camera turns and laggy connections stay smooth: arms, vacpack and body move together instead of snapping or clipping through each other.
+
+#### Shared world
+- Slimes and chickens make their choices on one player's game, and everyone sees the same thing: hops, naps, rolls, roars and explosions happen at the same moment on every screen.
+- A Boom Slime explosion, a Feral Slime stomp, a roar or a daze hits every player nearby, not only the one whose game runs the slime.
+- Thunderstorms: lightning and tornadoes hit the same spot for everyone, and lightning drops land once.
+- Radiant Slimes, the Caretaker, phase sites (Phase Lemons) and auroras follow the host.
+- Feral Slimes look feral on every screen.
+- Gadget storage is shared: Warp Depots, Linked Cannons, Stunt Cannons and Display Cases hold the same items for everyone and stay in the host's save. The Decorizer, Gordo Snares, Echo Nets and gadget timers are shared too.
+- 7Zee Rewards Club progress is shared, and each reward is handed out once.
+- Ranch colours and found Secret Styles are shared.
+- The host's Tarr, Feral Aggression and damage settings apply to everyone while you play together. A joining player's own settings come back when they leave.
+- Upgrade components looted from Treasure Pods by any player go to the shared ranch, and everyone sees the same counts at the Fabricator. Saves where a joining player opened pods before this get the missing components back, with a notice listing them.
+- A joining player can start the Plort Collector and change the auto-feeder speed.
+- Gordos fed by any player show on every map.
+
+#### Menus and controllers
+- Controller support in the Lycoreia menus: View/Select opens the multiplayer menu, the d-pad or stick moves between buttons, A presses, B goes back. Text fields open Steam's on-screen keyboard on a Steam Deck or in Big Picture, and Lycoreia's own on-screen keyboard everywhere else. The co-op note box works with it too.
+- F8 opens the multiplayer menu from the main menu or the pause menu, also when the Multiplayer button does not show up.
+
+### Fixed
+- A joining player returning from Ember Valley (or loading into another zone) could land on the game's error screen and drop out of the session.
+- A joining player could land on the game's error screen while their ranch loaded, when the host had a different building on a plot (for example a corral where the joining player had a silo).
+- Plorts, produce and resource drops could vanish for a joining player far away from the host.
+- Gordos fed by a joining player did not burst while the host was on another island.
+- Picking up items a friend had just shot out could lag by several seconds, especially with three or four players.
+- Doors, gates, switches, puzzle slots and Prisma barriers the host had opened stayed closed for a player who reached them long after joining.
+- The host's vac and ranch skins were missing for a joining player.
+- A joining player spawned a fresh set of crates and loose fruit on every zone visit.
+- Tarrs that fell into water or the sea, or were hit with water, could survive or come back on the other player's game.
+- Treasure Pods in zones the host had never visited could not be opened by a joining player.
+- Joining players got no shop state when the Range Exchange listed the same item twice.
+- Water shot from the vacpack could stay floating on ponds and the sea for good.
+- Chicken Cloners, Phase Lemons, Puddle and Fire Slimes, pollen and vine bulbs made extra copies on the other player's game.
+- Hosting is lighter on the frame rate: Lycoreia no longer searches the scene every second for things it already knows.
+
+### Known issues
+- A joining player on a fresh save does not see the host's opened teleporters on the map.
+- A joining player's death can still end on the game's error screen. Rejoining on a fresh co-op save helps. The log records the cause, so please send it if it happens.
+- Gardens can sometimes give less produce in a session until the world is restarted.
+- Other players' jetpack flame is not shown yet.
+
 ## [2.1.0] - 2026-11-25
 
 The first full release since 2.0.0. It brings together everything from the 2.1.0 test builds (rc1 to rc12): co-op features you can only play together, joining through Steam, Spanish, a reworked Russian translation, and many sync fixes from your reports.

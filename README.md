@@ -14,17 +14,19 @@ Made by **[Rylaix](https://github.com/rylaix)** (core developer) and **[Kum1te](
 
 ---
 
-## New in 2.1.0
+## New in 2.2.0
 
-- **Play together**: boost jump, the co-op wheel (hold the middle mouse button) to pin jobs and leave notes, a co-op
-  board with jobs, timed expeditions, slime notes and a session recap.
-- **Join through Steam**: no port forwarding, works behind a shared provider address (CGNAT). Let-in codes for
-  players without Steam, and direct joining on the same home network.
-- **Spanish**, a reviewed Russian translation, and many sync fixes (shop purchases of the joining player, radiant
-  slimes, the Grey Labyrinth, silos and collectors, doors and gates, and more).
-- **For mod authors**: a public API and an MIT-licensed SDK: see [`sdk/`](sdk/) (also as `Lycoreia-SDK-2.1.0.zip` on the release page).
+- **Other players move like players**: the head, chest and legs turn in order, the vacpack is held with both
+  hands and points where they aim, shots kick it back, and switching slots pumps the front handle.
+- **Shared world**: slimes act the same on every screen, and Thunderstorms, Radiant Slimes, gadget storage,
+  7Zee rewards, ranch colours, upgrade components and the host's world settings are shared.
+- **Controller support** in the Lycoreia menus, with an on-screen keyboard. F8 opens the multiplayer menu.
+- Many fixes: Ember Valley trips, Gordos, doors and gates for late joiners, vanishing plorts, lag when
+  vacuuming a friend's shots, Tarrs in water, and more.
+- **For mod authors**: a public API and an MIT-licensed SDK: see [`sdk/`](sdk/) (`Lycoreia-SDK-2.1.0.zip` on the
+  2.1.0 release page still works with 2.2.0).
 
-Every player needs 2.1.0. See the [changelog](CHANGELOG.md).
+Every player needs 2.2.0. See the [changelog](CHANGELOG.md).
 
 ---
 
@@ -61,7 +63,7 @@ Everything that changed is in the [changelog](CHANGELOG.md).
 
 1. Install [MelonLoader](https://github.com/LavaGang/MelonLoader) **0.7.x** for Slime Rancher 2 and start
    the game once.
-2. Download `Lycoreia-2.1.0.zip` from the [latest release](https://github.com/rylaix/Lycoreia/releases/latest)
+2. Download `Lycoreia-2.2.0.zip` from the [latest release](https://github.com/rylaix/Lycoreia/releases/latest)
    and put `Mods/Lycoreia.dll` from it in the game's `Mods` folder.
 3. **Every player** needs the same Lycoreia version. A player on a different build is refused with a
    readable message.

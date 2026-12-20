@@ -2,16 +2,22 @@
 // Lycoreia Source-Available License 1.0 - see LICENSE. Copying, redistribution and derivative works are prohibited.
 #if LYCOREIA_TEST
 using Lycoreia.Game.Avatars;
+using Lycoreia.Players;
+using Lycoreia.Net.Messages;
 using Lycoreia.Owned.Shared.Managers;
 
 namespace Lycoreia.Owned.Shared.Utils;
 
 /// <summary>
-/// Test-only visual rig (test-harness builds): spawns a remote-style avatar in front of the local player
-/// through the normal remote-player path, drives its look pitch from a control file and renders it from
-/// a debug camera, so arm/torso poses can be screenshotted without a second game.
-/// Enabled by LYCOREIA_TEST_AVATAR=&lt;control file&gt;. Control file lines: pitch=&lt;deg, + = down&gt;,
-/// view=front|side|back|left|threequarter|top, dist=&lt;m&gt;, moving=0|1, vac=0|1 (remote vac cone on/off).
+/// Drives a remote avatar from the LYCOREIA_TEST_AVATAR control file.
+/// The rig supplies movement, look and action inputs to the remote animation pipeline.
+/// A debug camera follows the selected body part and saves captures under the mod data directory.
+/// Control file lines, one per line (a rewrite replays the action lines):
+/// view (front, side, back, left, threequarter, top, fp, local*), dist, yaw, focus (body, lefthand, righthand, nozzle), focusY;
+/// pitch (degrees, + = down), aim, strafe, moving, air, jet, vac (remote cone on/off), speed (motion time scale);
+/// shot, empty, switch, pulse, kick; case (turn, look, sweep, flick, quarter, grid, stop, vacshot, shots, empties,
+/// switches, heldfire, kick, turnkick, flick90, flick180, spin360, spin720, pitchfast, pitchstep), packets=20, trace;
+/// capture=name (screenshot), tune.Name=value (fields of AvatarPose, HoldPose, MotionPose, ActionPose, KickPose).
 /// Also writes UserData/Lycoreia/test-animclips.txt (all loaded AnimationClips) once.
 /// </summary>
 internal static class TestAvatarRig
@@ -29,7 +35,15 @@ internal static class TestAvatarRig
     private static DateTime lastWrite;
     private static bool clipsDumped;
 
-    private static float pitch;
+    private static CameraSweep sweep;
+    private static bool packets;
+    private static string scenario = "turn";
+    private static int firstStep, fired;
+    private static bool trace;
+    private static string? capture;
+    private static float captureAt;
+    private static float pitch, aim, strafe, turnTime = -1;
+    private static bool jet;
     private static string view = "front";
     private static float distance = 2.6f;
     private static bool moving;
@@ -136,10 +150,38 @@ internal static class TestAvatarRig
                         System.Globalization.CultureInfo.InvariantCulture,
                         out Lycoreia.Owned.Components.FX.RemoteVacuumFoliage.TestStrengthScale);
                     break;
+                case "capture":
+                    if (value.Length is > 0 and < 65 && value.All(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'))
+                    {
+                        capture = Path.Combine(ModPaths.DataDirectory, "shots", value + ".png");
+                        captureAt = UnityEngine.Time.unscaledTime + .5f;
+                    }
+                    break;
+                case "packets": packets = value == "20"; break;
+                case "trace": trace = value == "1"; break;
+                case "turn":
+                case "case":
+                    scenario = parts[0].Trim() == "turn" ? "turn" : value;
+                    sweep = default;
+                    packets = false;
+                    turnTime = 0;
+                    firstStep = AvatarLookRig.steps;
+                    fired = 0;
+                    moving = jet = false;
+                    if (vacOn) SetVac(false);
+                    pitch = strafe = 0;
+                    airborne = 0;
+                    break;
+                case "aim": aim = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture); turnTime = -1; break;
+                case "strafe": strafe = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture); break;
+                case "speed": avatar!.MotionSpeed = Mathf.Clamp(float.Parse(value, System.Globalization.CultureInfo.InvariantCulture), .02f, 2); break;
+                case "jet": jet = value == "1"; break;
+                case "empty": avatar!.Actions.Trigger(PlayerFxKind.ShootEmpty); break;
+                case "shot": avatar!.Actions.Trigger(PlayerFxKind.Shoot); break;
+                case "switch": avatar!.Actions.Trigger(PlayerFxKind.SlotChange); break;
+                case "pulse": avatar!.Actions.Trigger(PlayerFxKind.Shockwave); break;
                 case "vac":
-                    vacOn = value == "1";
-                    Lycoreia.Owned.Components.FX.RemoteVacuumSuctionFX.SetSuction(AvatarId, value == "1", out var vacResult);
-                    OwnedLog.LogMessage($"[test-avatar] vac={value}: {vacResult}");
+                    SetVac(value == "1");
                     break;
                 case "focus": focusBone = value == "body" ? string.Empty : value; break;
                 case "focusY": float.TryParse(value, System.Globalization.NumberStyles.Float,
@@ -194,6 +236,9 @@ internal static class TestAvatarRig
                             System.Globalization.CultureInfo.InvariantCulture, out var number))
                     {
                         var field = typeof(AvatarPose).GetField(parts[0][5..].Trim()) ??
+                                    typeof(HoldPose).GetField(parts[0][5..].Trim()) ??
+                                    typeof(MotionPose).GetField(parts[0][5..].Trim()) ??
+                                    typeof(ActionPose).GetField(parts[0][5..].Trim()) ??
                                     typeof(KickPose).GetField(parts[0][5..].Trim());
                         if (field != null)
                             field.SetValue(null, number);
@@ -207,25 +252,102 @@ internal static class TestAvatarRig
         OwnedLog.LogMessage($"[test-avatar] pose pitch={pitch} view={view} dist={distance} moving={moving}");
     }
 
+    private static void SetVac(bool active)
+    {
+        vacOn = active;
+        Lycoreia.Owned.Components.FX.RemoteVacuumSuctionFX.SetSuction(AvatarId, active, out var result);
+        OwnedLog.LogMessage($"[test-avatar] vac={active} {result}");
+    }
+
     private static void Drive()
     {
         if (avatar == null)
             return;
 
-        // Camera eulerAngles.x convention: down = positive, up = 270..360.
-        var lookY = pitch >= 0f ? pitch : 360f + pitch;
-        avatar.Push(new Lycoreia.Net.Messages.PlayerUpdate   // a synthetic player update
+        bool send = true;
+        if (turnTime >= 0)
         {
-            PlayerId = AvatarId, Position = anchor.ToWire(), BodyYaw = anchorYaw, LookPitch = lookY,
+            float t = turnTime;
+            if (scenario == "stop") moving = t < 1.5f;
+            if (scenario == "grid") pitch = (Math.Min(8, (int)t) / 3 - 1) * 60;
+            aim = scenario switch
+            {
+                "grid" => (Math.Min(8, (int)t) % 3 - 1) * 60,
+                "quarter" => t < .5f ? 0 : 90,
+                "turn" => t < .5f ? 0 : t < 1 ? 25 : t < 2.5f ? 110 : 0,
+                "look" => t < .5f || t >= 3 ? 0 : 25,
+                "sweep" => 110 * Mathf.Sin(Mathf.PI * Mathf.Clamp01((t - .25f) / 5)),
+                "flick" => t < .6f ? 0 : t < 1.8f ? -80 : t < 3 ? 80 : 0,
+                "turnkick" => t < .5f ? 0 : 95,
+                _ => 0
+            };
+            if (scenario is "flick90" or "flick180" or "spin360" or "spin720" or "pitchfast" or "pitchstep")
+            {
+                send = sweep.Sample(scenario, t, packets, out var sampleYaw, out var samplePitch);
+                if (send) { aim = sampleYaw; pitch = samplePitch; }
+            }
+            if (scenario == "vacshot")
+            {
+                bool active = t >= .5f && t < 2 || t >= 3.5f && t < 5;
+                if (active != vacOn) SetVac(active);
+                if (t >= 5 && fired == 0)
+                {
+                    avatar.Actions.Trigger(PlayerFxKind.Shoot);
+                    fired++;
+                }
+            }
+            if (scenario is "shots" or "switches" or "empties" or "heldfire")
+            {
+                var kind = scenario switch
+                {
+                    "shots" or "heldfire" => PlayerFxKind.Shoot,
+                    "empties" => PlayerFxKind.ShootEmpty,
+                    _ => PlayerFxKind.SlotChange
+                };
+                float interval = scenario == "heldfire" ? .24f : kind == PlayerFxKind.SlotChange ? .32f : .19f;
+                if (fired < (scenario == "heldfire" ? 16 : 8) && t >= .5f + fired * interval)
+                {
+                    avatar.Actions.Trigger(kind);
+                    fired++;
+                }
+            }
+            if (scenario is "kick" or "turnkick" && fired == 0 && t >= (scenario == "kick" ? .75f : 1.7f))
+            {
+                avatar.PlayKick();
+                fired++;
+            }
+            turnTime += UnityEngine.Time.unscaledDeltaTime * avatar.MotionSpeed;
+        }
+        if (trace || turnTime >= 0 && turnTime <= (scenario == "grid" ? 9f : 6.5f))
+        {
+            var t = AvatarLookRig.trace;
+            var v = VacHold.trace;
+            var h = VacHold.detail;
+            var stance = AvatarLookRig.stanceTrace;
+            var hold = avatar.Hold;
+            var cone = avatar.Suction;
+            OwnedLog.LogMessage($"[turn] case={scenario} t={turnTime:F3} steps={AvatarLookRig.steps - firstStep} hips={t.hips:F2} aim={t.aim:F2} angles={t.spine:F2},{t.chest:F2},{t.neck:F2},{t.head:F2} L={t.left.ToString("F4")} R={t.right.ToString("F4")} error={t.leftError:F4},{t.rightError:F4} " +
+                $"palmL={v.left.X:F4},{v.left.Y:F4},{v.left.Z:F4} palmR={v.right.X:F4},{v.right.Y:F4},{v.right.Z:F4} grip={v.le:F5},{v.re:F5} barrel={v.lb:F4},{v.rb:F4} torso={v.lt:F4},{v.rt:F4} tank={v.lk:F4},{v.rk:F4} upper={h.upper:F4} vac={h.vac:F4} palmGap={h.palm:F4} bar={h.support:F3} measured={h.measured} front={h.front:F3} rear={h.rear:F3} " +
+                $"lookHips={AvatarLookRig.twist:F3} correction={hold?.Correction:F3} elbowChanges={hold?.SideChanges} armGap={hold?.ArmGap:F5} cuffGap={hold?.CuffGap:F5} " +
+                $"kickM={hold?.KickDistance:F5} liftM={hold?.KickLift:F5} sideM={hold?.KickSide:F5} joltDeg={hold?.Jolt:F3} tubeDeg={hold?.Mechanism.BarrelAngle:F2} tubeDps={hold?.Mechanism.TubeSpeed:F2} coilDps={hold?.Mechanism.CoilSpeed:F2} flapDeg={hold?.Mechanism.FlapAngle:F2} radial={hold?.Mechanism.Width:F5} axial={hold?.Mechanism.Length:F5} mouthDrift={hold?.Mechanism.MouthDrift:F6} " +
+                $"pumpT={hold?.Mechanism.SwitchTime:F4} pumpZ={hold?.Mechanism.Travel:F5} pumpY={hold?.Mechanism.Lift:F5} pumpM={hold?.Mechanism.Metres:F5} shotT={hold?.Mechanism.ShotTime:F4} coilDeg={hold?.Mechanism.Angle:F2} spiral={hold?.Mechanism.Color:F4} " +
+                $"handleM={hold?.AxisDistance:F5} fingerDeg={hold?.FingerAngle:F2} palmDeg={hold?.PalmAngle:F2} curlDeg={hold?.CurlAngle:F2} lookDeg={hold?.AimError:F3} upDot={hold?.UpDot:F3} nozzleM={cone?.NozzleGap ?? -1:F5} coneDeg={cone?.AxisError ?? -1:F3} stance={stance.left:F3},{stance.right:F3} plant={stance.blend:F3} twist={stance.twist:F1}");
+        }
+        if (vacOn) avatar.Actions.RefreshSuction();
+        else avatar.Actions.Trigger(PlayerFxKind.RunEnd);
+        if (jet) avatar.Actions.Jet();
+        if (send) avatar.Push(new Lycoreia.Net.Messages.PlayerUpdate
+        {
+            PlayerId = AvatarId, Position = anchor.ToWire(), BodyYaw = anchorYaw, LookYaw = anchorYaw + aim, LookPitch = pitch, MoveX = strafe,
             SceneGroup = Lycoreia.Game.SceneGroups.IdOf(SystemContext.Instance.SceneLoader._currentSceneGroup),
-            Moving = moving, Airborne = airborne, SpeedZ = moving ? 6f : 0f, MoveZ = moving ? 1f : 0f
+            Moving = moving, Sprinting = moving && scenario == "stop" && turnTime >= 0, Airborne = airborne, SpeedZ = moving ? 6f : 0f, MoveZ = moving ? 1f : 0f
         }, UnityEngine.Time.unscaledTimeAsDouble);
 
-        if (vacOn)
+        if (vacOn && send)
         {
             // Stand-in for the network pose: body-relative nozzle aimed along the look pitch.
             Lycoreia.Owned.Components.FX.RemoteVacuumSuctionFX.ApplySuctionPose(AvatarId, unchecked(++vacPoseSequence),
-                new Vector3(0.25f, 1.1f, 0.6f), Quaternion.Euler(90f + pitch, 0f, 0f), false); // aim = local up
+                new Vector3(0.25f, 1.1f, 0.6f), Quaternion.Euler(90f + pitch, aim, 0f), false); // aim = local up
         }
 
         if (!debugCamera)
@@ -257,15 +379,24 @@ internal static class TestAvatarRig
         var offset = Quaternion.Euler(0f, orbitYaw, 0f) * new Vector3(0f, 0f, distance);
         var focus = (localView ? SceneContext.Instance.player.transform.position : avatar!.transform.position) +
                     Vector3.up * focusHeight;
+        if (focusBone == "nozzle" && avatar.Hold is { Ready: true } holdRig)
+            focus = holdRig.Nozzle;
         if (focusBone == "lefthand" || focusBone == "righthand")
         {
-            var bone = avatar.GetComponentInChildren<Animator>()?.GetBoneTransform(
+            var bone = avatar.animator?.GetBoneTransform(
                 focusBone == "lefthand" ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
             if (bone)
                 focus = bone!.position;
         }
         debugCamera!.transform.position = focus + avatarRotation * offset + Vector3.up * lift;
         debugCamera.transform.LookAt(focus);
+        if (capture != null && UnityEngine.Time.unscaledTime >= captureAt)
+        {
+            var path = capture;
+            capture = null;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            ScreenCapture.CaptureScreenshot(path, 1);
+        }
     }
 
     private static void DumpClips()

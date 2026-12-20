@@ -41,13 +41,22 @@ namespace Lycoreia.Net.Messages
     public struct ZoneForecast : IWire { public string Zone; public List<WeatherEntry> Entries; public void Describe(Codec c) { c.Str(ref Zone, 256); c.List(ref Entries, Items.Of<WeatherEntry>()); } }
     /// <summary>The whole host forecast (all zones) carried as the weather blob.</summary>
     public sealed class WeatherForecast : IWire { public List<ZoneForecast> Zones = new List<ZoneForecast>(); public void Describe(Codec c) { c.List(ref Zones, Items.Of<ZoneForecast>()); } }
-    [Msg(105, Direction.Both)]
-    public sealed class LightningStrike : Msg { public Vec3 Position; public override void Describe(Codec c) { c.V3(ref Position); } }
-    [Msg(106, Direction.HostToGuest)]
+    /// <summary>Host -> guests: a lightning strike object appeared. Source is the strike prefab's name, the guest spawns the same one.</summary>
+    [Msg(105, Direction.HostToGuest, Delivery.Reliable, Lane.World)]
+    public sealed class LightningStrike : Msg
+    {
+        public string Source; public Vec3 Position; public Quat Rotation;
+        public override void Describe(Codec c) { c.Str(ref Source, 128); c.V3(ref Position); c.QCompact(ref Rotation); }
+    }
+    /// <summary>
+    /// Host -> guests: tornado life cycle. Kind 0 = spawned by a weather activity (Source is the activity's prefab name), 1 = spawned by a
+    /// static spawner (Position is the spawner's), 2 = moved (sent unreliable), 3 = ended.
+    /// </summary>
+    [Msg(106, Direction.HostToGuest, Delivery.Reliable, Lane.World)]
     public sealed class TornadoSpawn : Msg
     {
-        public int TornadoId; public bool Despawn; public Vec3 Position; public Quat Rotation;
-        public override void Describe(Codec c) { c.Var(ref TornadoId); c.Flag(ref Despawn); c.V3(ref Position); c.QCompact(ref Rotation); }
+        public byte Kind; public int TornadoId; public string Source; public Vec3 Position; public Quat Rotation;
+        public override void Describe(Codec c) { c.U8(ref Kind); c.Var(ref TornadoId); c.Str(ref Source, 128); c.V3(ref Position); c.QCompact(ref Rotation); }
     }
 
     // ---------- land plots, gardens (120-139)
@@ -158,8 +167,9 @@ namespace Lycoreia.Net.Messages
     {
         /// <summary>Guest to host: an open request (RequestId), a delegated-activation report (ClientActivated, Rewards) or decline (ClientActivated + Rejected).
         /// Host to guest: the committed open state (Rewards), a rejection (Rejected) or an activation grant (ClientActivated).</summary>
-        public int PodId; public uint RequestId; public bool Rejected, ClientActivated; public PodRewards Rewards;
-        public override void Describe(Codec c) { c.Var(ref PodId); c.VarU(ref RequestId); c.Flag(ref Rejected); c.Flag(ref ClientActivated); Rewards.Describe(c); }
+        // PodKey (2026-12-18): the pod's save key ("pod0118409926") in a delegated report, so a host that never loaded the pod can create its model.
+        public int PodId; public uint RequestId; public bool Rejected, ClientActivated; public PodRewards Rewards; public string PodKey = string.Empty;
+        public override void Describe(Codec c) { c.Var(ref PodId); c.VarU(ref RequestId); c.Flag(ref Rejected); c.Flag(ref ClientActivated); Rewards.Describe(c); c.Str(ref PodKey, 64); PodKey ??= string.Empty; }
     }
     [Msg(191, Direction.HostToGuest, Delivery.ReliableOrdered, Lane.Snapshot)]
     public sealed class InitialTreasurePods : Msg
@@ -202,6 +212,8 @@ namespace Lycoreia.Net.Messages
     [Msg(198, Direction.HostToGuest, Delivery.ReliableOrdered, Lane.Snapshot)]
     public sealed class InitialComponents : Msg { public Dictionary<string, int> Items = new Dictionary<string, int>(); public override void Describe(Codec c) { c.Dict(ref Items, Net.Items.Str, Net.Items.Var32); } }
     [Msg(199, Direction.Both)] public sealed class ComponentAdd : Msg { public string ComponentId; public int Count; public override void Describe(Codec c) { c.Str(ref ComponentId, 256); c.Var(ref Count); } }
+    [Msg(201, Direction.HostToGuest, Delivery.ReliableOrdered, Lane.World)] public sealed class ComponentState : Msg { public string ComponentId; public int Count; public override void Describe(Codec c) { c.Str(ref ComponentId, 256); c.Var(ref Count); } }
+    [Msg(202, Direction.GuestToHost, Delivery.ReliableOrdered, Lane.World)] public sealed class PlortCollectorStartRequest : Msg { public string PlotId; public override void Describe(Codec c) { c.Str(ref PlotId, 256); } }
 
     // ---------- puzzles, depositors, prisma (230-249)
     [Msg(230, Direction.Both)] public sealed class PuzzleSlot : Msg { public string Id; public bool Filled; public override void Describe(Codec c) { c.Str(ref Id, 256); c.Flag(ref Filled); } }

@@ -500,7 +500,7 @@ namespace Lycoreia.World
                 int units = FoodUnits(m.Id, m.FoodType); if (units <= 0) return Verdict.Reject;
                 int acceptedCount = (int)Math.Min(g.Required, (long)g.Eaten + units);
                 if (!_feedRequests.TryAccept(m.Id, requestKey) || !_feedActors.TryAccept(m.Id, m.FoodActorId, acceptedCount, out _)) return Verdict.Reject;
-                g.Eaten = acceptedCount; m.NewFoodCount = g.Eaten; m.RequiredFoodCount = g.Required; m.GordoType = g.Type;
+                g.Eaten = acceptedCount; g.Seen = true; m.NewFoodCount = g.Eaten; m.RequiredFoodCount = g.Required; m.GordoType = g.Type;
                 if (g.Eaten >= g.Required && _paid.Add(m.Id))
                 {
                     g.Popped = true; OnPayout(m.Id); OnState(m.Id, g);
@@ -513,7 +513,7 @@ namespace Lycoreia.World
                 if (string.IsNullOrWhiteSpace(m.Id) || m.RequiredFoodCount <= 0 || m.GordoType <= 0 || m.NewFoodCount < 0 || m.NewFoodCount > m.RequiredFoodCount) return;
                 var g = Get(m.Id, m.RequiredFoodCount, m.GordoType);
                 if ((g.Required > 0 && g.Required != m.RequiredFoodCount) || (g.Type > 0 && g.Type != m.GordoType)) return;
-                g.Required = m.RequiredFoodCount; g.Type = m.GordoType; g.Eaten = Math.Max(g.Eaten, m.NewFoodCount); OnState(m.Id, g);
+                g.Required = m.RequiredFoodCount; g.Type = m.GordoType; g.Eaten = Math.Max(g.Eaten, m.NewFoodCount); g.Seen = true; OnState(m.Id, g);
             });
             s.Node.On<GordoBurst>(Side.Host, (c, m) =>
             {
@@ -522,7 +522,7 @@ namespace Lycoreia.World
                 if (gb.Required <= 0 || gb.Type <= 0 || m.GordoType != gb.Type ||
                     !GordoSlimeAuthorityPolicy.CanAcceptBurst(m.Id, gb.Eaten, gb.Required, m.EatenCount, m.RequiredFoodCount, gb.Popped) ||
                     !_paid.Add(m.Id)) return Verdict.Reject;
-                gb.Popped = true; gb.Eaten = gb.Required; m.EatenCount = gb.Eaten; m.RequiredFoodCount = gb.Required;
+                gb.Popped = true; gb.Seen = false; gb.Eaten = gb.Required; m.EatenCount = gb.Eaten; m.RequiredFoodCount = gb.Required;
                 m.GordoType = gb.Type; m.RewardAuthorityId = _s.LocalId; OnPayout(m.Id); OnState(m.Id, gb); return HostAuthority.Broadcast(c, m);
             });
             s.Node.On<GordoBurst>(Side.Guest, (c, m) =>
@@ -530,7 +530,7 @@ namespace Lycoreia.World
                 if (string.IsNullOrWhiteSpace(m.Id) || m.RequiredFoodCount <= 0 || m.GordoType <= 0 || m.EatenCount < m.RequiredFoodCount) return;
                 var g = Get(m.Id, m.RequiredFoodCount, m.GordoType);
                 if (g.Popped || (g.Required > 0 && g.Required != m.RequiredFoodCount) || (g.Type > 0 && g.Type != m.GordoType)) return;
-                g.Required = m.RequiredFoodCount; g.Type = m.GordoType; g.Popped = true; g.Eaten = g.Required; OnState(m.Id, g);
+                g.Required = m.RequiredFoodCount; g.Type = m.GordoType; g.Popped = true; g.Seen = false; g.Eaten = g.Required; OnState(m.Id, g);
             });
         }
         void ResetGordos() { ClearFeedMemories(); Gordos.Clear(); _paid.Clear(); }
@@ -542,18 +542,25 @@ namespace Lycoreia.World
             if (g.Type <= 0 && type > 0) g.Type = type;
             return g;
         }
-        public void Seed(string id, int required, int type, int eaten = 0, bool popped = false)
+        public void Seed(string id, int required, int type, int eaten = 0, bool popped = false, bool seen = false)
         {
             // Snapshot and live traffic use separate lanes: an older initial record
             // cannot reverse a terminal burst or food already confirmed this session.
             if (Gordos.TryGetValue(id, out var current))
             {
                 popped |= current.Popped;
+                seen |= current.Seen;
                 eaten = Math.Max(eaten, current.Eaten);
                 if (required <= 0) required = current.Required;
                 if (type <= 0) type = current.Type;
             }
-            Gordos[id] = new State { Required = required, Type = type, Eaten = popped ? Math.Max(eaten, required) : eaten, Popped = popped };
+            Gordos[id] = new State { Required = required, Type = type, Eaten = popped ? Math.Max(eaten, required) : eaten, Popped = popped, Seen = popped ? false : seen || eaten > 0 };
+        }
+        public bool MarkSeen(string id, int required, int type, int eaten = 0)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            var g = Get(id, required, type); if (g.Popped || g.Seen) return false;
+            g.Seen = true; g.Eaten = Math.Max(g.Eaten, eaten); OnState(id, g); return true;
         }
         /// <summary>Host: a local native feed or burst; records it and publishes the canonical state.</summary>
         public int HostLocal(string id, int eaten, int required, int type, bool popped, long foodActorId = 0, int foodUnits = 1)
@@ -572,8 +579,10 @@ namespace Lycoreia.World
                 }
             }
             else g.Eaten = Math.Max(g.Eaten, eaten);
+            g.Seen = true;
             popped |= g.Required > 0 && g.Eaten >= g.Required;
             if (popped && g.Required > 0) g.Eaten = g.Required;
+            if (popped) g.Seen = false;
             if (popped)
             {
                 if (!_paid.Add(id)) return g.Eaten;

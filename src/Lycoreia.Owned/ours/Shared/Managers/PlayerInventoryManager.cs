@@ -178,7 +178,7 @@ internal static class PlayerInventoryManager
                     OwnedLog.LogError($"Guest inventory restore and rollback both failed: {rollbackException}");
                 }
 
-                RejectSnapshot($"could not apply snapshot ({ex.GetType().Name})");
+                RejectSnapshot($"could not apply snapshot ({ex.GetType().Name}: {ex.Message})");
             }
             finally
             {

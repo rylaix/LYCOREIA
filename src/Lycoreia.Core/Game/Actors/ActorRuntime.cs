@@ -30,8 +30,10 @@ namespace Lycoreia.Game
         static readonly HashSet<long> _reservationFrozen = new HashSet<long>();
         static readonly HashSet<long> _awakeOwned = new HashSet<long>();
         static readonly List<long> _cleanupQueue = new List<long>();
+        static readonly HashSet<long> _touchSuppressed = new HashSet<long>();
+        static readonly List<long> _touchTakeover = new List<long>();
         static readonly RateLimitedLog Rl = new RateLimitedLog(null, 10_000);
-        const double OwnerEvery = 0.05, InterestEvery = 0.5, SweepEvery = 0.25; const long StateEveryTicks = 300;   // 300 x 50 ms = 15 s
+        const double OwnerEvery = 0.05, InterestEvery = 0.5, SweepEvery = 0.25; const long StateEveryTicks = 300, ReleasedEveryTicks = 5;   // 300 x 50 ms = 15 s
         double _nextOwner, _nextInterest, _nextSweep; long _tick; bool _wasActive;
 
         public static int CleanupPending => _cleanupQueue.Count;
@@ -49,6 +51,7 @@ namespace Lycoreia.Game
             if (now >= _nextInterest) { _nextInterest = now + InterestEvery; InterestPassRun(a, now); }
             if (now >= _nextSweep) { _nextSweep = now + SweepEvery; ProduceSweep(a); }
             if (_cleanupQueue.Count > 0) CleanupSlice(a);
+            if (_touchTakeover.Count > 0) TouchTakeoverSlice(a);
             VacuumCapture.Pump(now);
         }
 
@@ -66,9 +69,39 @@ namespace Lycoreia.Game
             if (ids.Count > 0) Mod.Diagnostics?.Record("actors", "loading-simulator-released", $"count={ids.Count}; captures=preserved");
         }
 
-        static void ResetLocal() { _ownedAt.Clear(); SnapshotAppliedAt = double.NegativeInfinity; Motion.Clear(); Sampler.Clear(); _awakeOwned.Clear(); _reservationFrozen.Clear(); _cleanupQueue.Clear(); ProduceCache.Clear(); VacuumCapture.Reset(); GameActorWorld.Ranch.Clear(); _plortScale.Clear(); }
+        static void ResetLocal() { _ownedAt.Clear(); SnapshotAppliedAt = double.NegativeInfinity; Motion.Clear(); Sampler.Clear(); _awakeOwned.Clear(); _reservationFrozen.Clear(); _cleanupQueue.Clear(); ProduceCache.Clear(); VacuumCapture.Reset(); GameActorWorld.Ranch.Clear(); _plortScale.Clear(); _cycleTypes.Clear(); ActorParts.Clear(); _touchSuppressed.Clear(); _touchTakeover.Clear(); }
 
-        public static void Forget(long id) { GameActorWorld.ForgetVisual(id); Motion.Remove(id); Sampler.Forget(id); _awakeOwned.Remove(id); _reservationFrozen.Remove(id); }
+        public static void Forget(long id) { GameActorWorld.ForgetVisual(id); Motion.Remove(id); Sampler.Forget(id); _awakeOwned.Remove(id); _reservationFrozen.Remove(id); _touchSuppressed.Remove(id); }
+
+        // ------------------------------------------------------------------ DestroyOnTouching hand-over
+        // DestroyOnTouching.DestroyAndWater sets _destroying before it kills the actor and never runs again once it is set. On a seat that
+        // does not own the actor the kill is suppressed, so that copy stays latched. When the arbiter later hands the actor to that seat
+        // (water shots fly from one player towards the other all the time), the new owner's copy can never destroy itself and the shot
+        // floats on the water for good, on every seat. The new owner finishes the destroy the game already started.
+        public static void NoteTouchDestroySuppressed(long id) { if (_touchSuppressed.Count > 4096) _touchSuppressed.Clear(); _touchSuppressed.Add(id); }
+
+        public static void CheckTouchDestroyTakeover(long id)
+        {
+            if (!_touchSuppressed.Remove(id)) return;
+            if (!_touchTakeover.Contains(id)) _touchTakeover.Add(id);                       // run from the pump: an ownership apply is inside Applying, where a destroy is not published
+        }
+
+        static void TouchTakeoverSlice(ActorSync a)
+        {
+            var ids = _touchTakeover.ToArray(); _touchTakeover.Clear();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    if (!a.Table.TryGet(id, out var e) || e.Owner != Mod.LocalId) continue;
+                    var go = GameActorWorld.ObjectOf(id); if (go == null) continue;
+                    var touch = go.GetComponent<DestroyOnTouching>(); if (touch == null || !touch._destroying) continue;
+                    Mod.Diagnostics?.Record("actors", "touch-destroy-takeover", $"id={id}; type={e.TypeId}");
+                    Destroyer.DestroyActor(go, "DestroyOnTouching.owner-takeover", true);   // the DestroyActor hook publishes it (owned now)
+                }
+                catch (Exception ex) { Rl.Warn("touch-takeover", "touch destroy takeover failed: " + ex.Message); }
+            }
+        }
 
         // ------------------------------------------------------------------ settle window (removals right after a hand-over or a join)
         public const double GrantSettleSeconds = 5, JoinSettleSeconds = 15;
@@ -114,6 +147,9 @@ namespace Lycoreia.Game
             foreach (var e in a.Table.All)
             {
                 if (e.Owner != me || e.IsGadget) continue;
+                // 2026-12-18: about half the owned entries sit released in sleeping regions; they are looked up every 5th pass
+                // (250 ms) instead of 20 times a second, awake ones every pass as before
+                if (e.ReleasedByOwner && !_awakeOwned.Contains(e.Id) && (_tick + e.Id) % ReleasedEveryTicks != 0) continue;
                 GameObject go; try { go = GameActorWorld.ObjectOf(e.Id); } catch { go = null; }
                 if (go == null || !go.activeInHierarchy || BodyMode.IsHibernating(go))
                 {
@@ -123,20 +159,21 @@ namespace Lycoreia.Game
                     if (!e.ReleasedByOwner) (released ??= new List<long>()).Add(e.Id);
                     continue;
                 }
+                var parts = ActorParts.Of(go);
                 if (a.IsHost && a.Captures.HasReservation(e.Id))
                 {
-                    BodyMode.Set(go, go.GetComponent<Rigidbody>(), true); _reservationFrozen.Add(e.Id);
+                    BodyMode.Set(go, parts.Body, true); _reservationFrozen.Add(e.Id);
                     continue;
                 }
-                if (_reservationFrozen.Remove(e.Id) && !BodyMode.NativeHold(go)) BodyMode.Set(go, go.GetComponent<Rigidbody>(), false);
+                if (_reservationFrozen.Remove(e.Id) && !BodyMode.NativeHold(go)) BodyMode.Set(go, parts.Body, false);
                 bool woke = _awakeOwned.Add(e.Id); e.ReleasedByOwner = false;
                 try
                 {
-                    var t = go.transform; var body = go.GetComponent<Rigidbody>();
+                    var t = go.transform; var body = parts.Body;
                     var p = GameActorWorld.W(t.position); var r = t.rotation; var q = new Quat(r.x, r.y, r.z, r.w);
                     var v = body != null && !body.isKinematic ? GameActorWorld.W(body.velocity) : Vec3.Zero;
                     e.Position = p; e.Rotation = q; e.Velocity = v;
-                    bool held = InOwnVacuum(go, localVac), heldChanged = held != e.HeldByOwner; e.HeldByOwner = held;
+                    bool held = InOwnVacuum(go, parts.Vac, localVac), heldChanged = held != e.HeldByOwner; e.HeldByOwner = held;
                     if (Sampler.ShouldSend(e.Id, p, q, v, _tick) || heldChanged) a.SendOwnedUpdate(e);
                     if ((woke || (_tick + e.Id) % StateEveryTicks == 0) && BuildState(e.Id, go) is { } st) a.SendOwnedState(st);
                 }
@@ -146,12 +183,12 @@ namespace Lycoreia.Game
         }
 
         /// <summary>The local vacuum holds this object or is pulling it in (captive on its joint).</summary>
-        static bool InOwnVacuum(GameObject go, VacuumItem vac)
+        static bool InOwnVacuum(GameObject go, Vacuumable v, VacuumItem vac)
         {
             try
             {
                 if (vac != null && vac._held != null && vac._held.Pointer == go.Pointer) return true;
-                var v = go.GetComponent<Vacuumable>(); return v != null && (v.IsHeld() || v.IsCaptive());
+                return v != null && (v.IsHeld() || v.IsCaptive());
             }
             catch { return false; }
         }
@@ -190,7 +227,8 @@ namespace Lycoreia.Game
                 try
                 {
                     if (PlortPrefabScale(e.TypeId) is float plortScale) { CheckPlortScale(e, plortScale); continue; }
-                    var go = GameActorWorld.ObjectOf(e.Id); if (go == null) continue; var rc = go.GetComponent<ResourceCycle>(); if (rc == null) continue;
+                    if (!MayHaveCycle(e.TypeId)) continue;                                          // slimes, animals, crates: no lookup at all
+                    var go = GameActorWorld.ObjectOf(e.Id); if (go == null) continue; var parts = ActorParts.Of(go); var rc = parts.Cycle; if (rc == null) continue;
                     var phase = PhaseOf(rc.GetState()); bool onTree = rc._joint != null && rc._joint.Joint != null;
                     // owner: every attach change and every stage change (unripe, ripe, edible, rotten) goes out at once; a frozen copy only
                     // becomes vacuumable when the game's own ripen/edible step ran on it
@@ -222,14 +260,29 @@ namespace Lycoreia.Game
                         }
                     }
                     else _staleSince.Remove(e.Id);
-                    var body = go.GetComponent<Rigidbody>(); bool resting = body == null || body.velocity.sqrMagnitude < 0.04f;
-                    var vac = go.GetComponent<Vacuumable>(); bool pulled = Motion.IsPredicted(e.Id) || (vac != null && vac.IsCaptive()); bool held = vac != null && vac.IsHeld();
+                    var body = parts.Body; bool resting = body == null || body.velocity.sqrMagnitude < 0.04f;
+                    var vac = parts.Vac; bool pulled = Motion.IsPredicted(e.Id) || (vac != null && vac.IsCaptive()); bool held = vac != null && vac.IsHeld();
                     var full = rc._defaultScale; bool small = full.sqrMagnitude > 0 && go.transform.localScale.x < full.x * 0.95f;
                     if (ProduceRules.SweepRestores(phase, onTree, resting, small, pulled, held)) go.transform.localScale = full;
                 }
                 catch { }
             }
         }
+        /// <summary>
+        /// False for a type whose prefab has no ResourceCycle (cached per type id once the registry exists). The 4 Hz sweep used to look
+        /// up the object of every table entry, ~3000 on a full world, to find the few hundred produce (2026-12-18). Unknown types and
+        /// types without a prefab keep the lookup.
+        /// </summary>
+        static bool MayHaveCycle(int typeId)
+        {
+            if (_cycleTypes.TryGetValue(typeId, out var known)) return known;
+            if (ActorTypes.Count == 0) return true;
+            bool has = true;
+            try { if (ActorTypes.TryGetType(typeId, out var t) && t.prefab != null) has = t.prefab.GetComponent<ResourceCycle>() != null; } catch { has = true; }
+            _cycleTypes[typeId] = has; return has;
+        }
+        static readonly Dictionary<int, bool> _cycleTypes = new Dictionary<int, bool>();
+
         // ------------------------------------------------------------------ plort scale
         static readonly Dictionary<int, float> _plortScale = new Dictionary<int, float>();
         /// <summary>The prefab scale of a plort type (cached per type id); null for every other type.</summary>
@@ -287,6 +340,20 @@ namespace Lycoreia.Game
         // ------------------------------------------------------------------ spawn leader (4.5)
         public const float LeaderRange = 120f;
         /// <summary>Within 120 m only one game spawns wild slimes and animals: the host if in range, else the lowest player id in range.</summary>
+        static double _sceneCheckedAt = -1; static bool _sceneShared;
+        /// <summary>True unless this is a guest whose host stands in another scene group. Shared scene objects (gadgets, the
+        /// Tarr growth, phase sites) are run by the host only while the host has them loaded; otherwise the guest runs its own copy.</summary>
+        public static bool HostSharesScene()
+        {
+            var s = Mod.Session; if (s == null || !Mod.IsNetworkActive || s.IsHost) return true;
+            double now = Time.unscaledTimeAsDouble; if (now - _sceneCheckedAt < 0.5) return _sceneShared;
+            _sceneCheckedAt = now; _sceneShared = false;
+            int mine = Lycoreia.Game.Avatars.RemoteAvatars.LocalSceneGroup();
+            if (mine >= 0 && s.HostId != null && Lycoreia.Game.Avatars.RemoteAvatars.All.TryGetValue(s.HostId, out var host) && host.HasState)
+                _sceneShared = host.SceneGroup == mine;
+            return _sceneShared;
+        }
+
         public static bool IsSpawnLeader(Vector3 at)
         {
             var s = Mod.Session; if (s == null || !Mod.IsNetworkActive) return true;

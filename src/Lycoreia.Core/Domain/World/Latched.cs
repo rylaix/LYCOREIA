@@ -21,7 +21,9 @@ namespace Lycoreia.World
     {
         readonly Session _s; readonly ILatchedModel _model; readonly Func<TMsg, (string key, double value)> _read; readonly Func<string, double, TMsg> _make;
         readonly Func<double, double, double> _merge; readonly Func<string, double, bool> _valid;
-        public readonly PendingCache<string, double> Pending = new PendingCache<string, double>();
+        // Host state for a zone this seat has not loaded waits here until the zone loads, however long that takes: with the old 2 minute
+        // expiry a joiner on a fresh save who reached a plort door later than that loaded it closed from its own save.
+        public readonly PendingCache<string, double> Pending = new PendingCache<string, double>(8192, long.MaxValue);
         readonly Dictionary<string, double> _known = new Dictionary<string, double>();
         readonly Dictionary<string, double> _confirmed = new Dictionary<string, double>();
 

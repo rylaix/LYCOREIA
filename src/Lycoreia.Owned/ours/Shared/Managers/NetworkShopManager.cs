@@ -44,6 +44,8 @@ internal static partial class NetworkShopManager
     private static float nextHostSnapshotRetryLogAt;
     private static string? pendingRestockSnapshotReason;
     private static int pendingRestockSnapshotAfterFrame = -1;
+    private static string? lastPublishFailure;
+    private static float nextPublishFailureLogAt;
 
     internal static ulong ServerRevisionForTest => serverRevision;
 
@@ -136,7 +138,13 @@ internal static partial class NetworkShopManager
             {
                 TraceRestockPhase("capture-failed", reason, $"revision={revision} error={error}");
                 PendingPublishRetry.Schedule(reason, Time.unscaledTime + PublishRetryDelaySeconds);
-                OwnedLog.LogWarning($"Shop state change '{reason}' was not synchronized: {error}");
+                // 2026-12-18: the retry runs every second; one failure that never clears wrote ~950 identical lines in a session.
+                if (error != lastPublishFailure || Time.unscaledTime >= nextPublishFailureLogAt)
+                {
+                    lastPublishFailure = error;
+                    nextPublishFailureLogAt = Time.unscaledTime + 30f;
+                    OwnedLog.LogWarning($"Shop state change '{reason}' was not synchronized: {error}");
+                }
                 return;
             }
 
@@ -144,6 +152,7 @@ internal static partial class NetworkShopManager
             serverRevision = revision;
             ModFacade.Server.SendToAll(snapshot!);
             PendingPublishRetry.Clear();
+            lastPublishFailure = null;
             TraceRestockPhase("send-end", reason, $"revision={revision}");
             OwnedLog.LogMessage(
                 $"Shop state snapshot published revision={revision} reason={reason} " +
@@ -769,7 +778,7 @@ internal static partial class NetworkShopManager
 
     private static bool TryCaptureRuntimes(ShopDirector director,
         out ShopRuntimeState[] runtimeStates, out List<ShopRuntimeItem> loadedItems, out string error,
-        string reason = "shop snapshot", bool allowDuplicateItems = false)
+        string reason = "shop snapshot")
     {
         runtimeStates = Array.Empty<ShopRuntimeState>();
         loadedItems = new List<ShopRuntimeItem>();
@@ -876,7 +885,6 @@ internal static partial class NetworkShopManager
                 }
 
                 var stock = new List<ShopItemStockState>(category._cachedItemList.Count);
-                var itemGuids = new HashSet<string>(StringComparer.Ordinal);
                 for (var itemIndex = 0; itemIndex < category._cachedItemList.Count; itemIndex++)
                 {
                     var item = category._cachedItemList[itemIndex];
@@ -886,16 +894,9 @@ internal static partial class NetworkShopManager
                         return false;
                     }
 
-                    if (!itemGuids.Add(item.AssetGuid))
-                    {
-                        // after a reseed with the host's seed the guest's RangeExchange listed one item twice (its stock also
-                        // depends on local unlocks); the readiness check failed forever and no later snapshot could apply.
-                        if (allowDuplicateItems)
-                            continue;
-                        error = $"Category '{analyticsName}' has duplicate item asset IDs.";
-                        return false;
-                    }
-
+                    // 2026-12-18: RangeExchange legitimately offers the same item twice (on the guest, on the host:
+                    // every host snapshot failed and guests got no shop state for a whole session). Repeats travel as separate entries
+                    // and are matched by their order within the asset guid (StockByGuid).
                     loadedItems.Add(item);
                     stock.Add(new ShopItemStockState { AssetGuid = item.AssetGuid, IsSoldOut = item.IsSoldOut });
                 }
@@ -905,7 +906,7 @@ internal static partial class NetworkShopManager
                     AnalyticsName = analyticsName,
                     LastSeedUsed = category.LastSeedUsed,
                     NextOverrideIndex = category._nextOverrideIndex,
-                    Items = stock.OrderBy(item => item.AssetGuid, StringComparer.Ordinal).ToArray()
+                    Items = stock.OrderBy(item => item.AssetGuid, StringComparer.Ordinal).ToArray()   // stable: repeats keep list order
                 });
                 TraceRestockPhase("capture-category-end", reason,
                     $"runtime={runtimeIndex} category={categoryIndex} items={stock.Count}");
@@ -1053,7 +1054,7 @@ internal static partial class NetworkShopManager
             return false;
         }
 
-        if (!TryCaptureRuntimes(director, out _, out _, out error, allowDuplicateItems: true))
+        if (!TryCaptureRuntimes(director, out _, out _, out error))
             return false;
 
         var localRuntimes = director._runtimes.ToArray()
@@ -1106,13 +1107,10 @@ internal static partial class NetworkShopManager
             foreach (var (key, categoryState) in targetCategories)
             {
                 var category = localCategories[key];
-                var localAssetGuids = GetCategoryItems(category).Select(item => item.AssetGuid)
-                    .ToHashSet(StringComparer.Ordinal);
-                var targetAssetGuids = categoryState.Items.Select(item => item.AssetGuid)
-                    .ToHashSet(StringComparer.Ordinal);
+                var targetAssetGuids = categoryState.Items.Select(item => item.AssetGuid).ToList();
                 var needsRepopulate = category.LastSeedUsed != categoryState.LastSeedUsed ||
                                       category._nextOverrideIndex != categoryState.NextOverrideIndex ||
-                                      !localAssetGuids.SetEquals(targetAssetGuids);
+                                      !SameStock(GetCategoryItems(category).Select(item => item.AssetGuid), targetAssetGuids);
                 if (!needsRepopulate)
                     continue;
 
@@ -1120,9 +1118,7 @@ internal static partial class NetworkShopManager
                 category._lastSeedUsed = categoryState.LastSeedUsed;
                 category._nextOverrideIndex = categoryState.NextOverrideIndex;
                 category.RepopulateImmediately();
-                var repopulatedGuids = GetCategoryItems(category).Select(item => item.AssetGuid)
-                    .ToHashSet(StringComparer.Ordinal);
-                if (!repopulatedGuids.SetEquals(targetAssetGuids))
+                if (!SameStock(GetCategoryItems(category).Select(item => item.AssetGuid), targetAssetGuids))
                 {
                     // Seeded generation also depends on local unlocks. Keep the reseeded stock and
                     // sync every item both peers share instead of rejecting the whole snapshot.
@@ -1138,12 +1134,13 @@ internal static partial class NetworkShopManager
                 {
                     var category = localCategories[(runtimeState.ShopAssetTag, categoryState.AnalyticsName)];
                     var items = GetCategoryItems(category);
-                    var hostItems = categoryState.Items.ToDictionary(item => item.AssetGuid, item => item.IsSoldOut, StringComparer.Ordinal);
+                    var hostItems = StockByGuid(categoryState.Items);
                     // rc11: the guest's stock is generated locally and can differ from the host's; the guest buys its own items natively.
                     // Only items the host also lists take the host's sold-out state; the rest keep the local state.
+                    // A repeated offer takes the host's state of the repeat at the same position (both lists come from the same seed).
                     foreach (var localItem in items)
-                        if (hostItems.TryGetValue(localItem.AssetGuid, out var soldOut))
-                            stockUpdates.Add((localItem, soldOut));
+                        if (hostItems.TryGetValue(localItem.AssetGuid, out var soldOut) && soldOut.Count > 0)
+                            stockUpdates.Add((localItem, soldOut.Dequeue()));
                 }
             }
 
@@ -1228,8 +1225,8 @@ internal static partial class NetworkShopManager
                     .Where(item => item.AssetGuid == purchase.ItemAssetGuid &&
                                    (int)item.UnlockType == purchase.UnlockType)
                     .ToArray();
-                if (candidates.Length != 1)
-                    continue; // not stocked in this peer's loaded rotation; history only
+                if (candidates.Length == 0 || candidates.Skip(1).Any(other => !other.UniqueId.Equals(candidates[0].UniqueId)))
+                    continue; // not stocked in this peer's loaded rotation, or ambiguous; history only
 
                 var uniqueId = candidates[0].UniqueId;
                 var itemInfo = ShopDataItemInfo.FromUniqueIdExplicit(
@@ -1324,12 +1321,12 @@ internal static partial class NetworkShopManager
                     return false;
                 }
 
-                var itemGuids = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var item in category.Items)
                 {
-                    if (item == null || string.IsNullOrWhiteSpace(item.AssetGuid) || !itemGuids.Add(item.AssetGuid))
+                    // Repeated asset guids are valid (RangeExchange); only empty entries are rejected.
+                    if (item == null || string.IsNullOrWhiteSpace(item.AssetGuid))
                     {
-                        error = $"Shop snapshot contains a missing or duplicate stock item in '{runtime.ShopAssetTag}'.";
+                        error = $"Shop snapshot contains a missing stock item in '{runtime.ShopAssetTag}'.";
                         return false;
                     }
                 }
@@ -1495,6 +1492,23 @@ internal static partial class NetworkShopManager
             result.Add(category!);
         }
 
+        return result;
+    }
+
+    /// <summary>Stock lists compared as multisets: a category may list one asset guid more than once.</summary>
+    internal static bool SameStock(IEnumerable<string> local, IEnumerable<string> target)
+        => local.OrderBy(guid => guid, StringComparer.Ordinal).SequenceEqual(target.OrderBy(guid => guid, StringComparer.Ordinal), StringComparer.Ordinal);
+
+    /// <summary>Host sold-out states per asset guid, in snapshot order, so repeated offers are consumed one by one.</summary>
+    internal static Dictionary<string, Queue<bool>> StockByGuid(IEnumerable<ShopItemStockState> items)
+    {
+        var result = new Dictionary<string, Queue<bool>>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            if (!result.TryGetValue(item.AssetGuid, out var queue))
+                result[item.AssetGuid] = queue = new Queue<bool>();
+            queue.Enqueue(item.IsSoldOut);
+        }
         return result;
     }
 

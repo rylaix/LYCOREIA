@@ -13,12 +13,11 @@ public sealed partial class RemoteAvatar
     partial void OwnedTick(float dt)
     {
         if (!hasAnimationController) return;
-        UpdateKickDynamics();
+        AnimateKick();
         var warmup = UpdateIdleTimers();
         var release = WarmupRelease(warmup);
         var curl = LeftFingerCurl(warmup, release);
-        ApplyLeftFingers(curl * AvatarPose.ForeGripCurlShare, 0f, curl * AvatarPose.ForeGripIndexShare); // fore-grip: softer wrap, index along the barrel
-        AnimateKick();
+        ApplyLeftFingers(curl);
     }
 
     partial void OwnedDestroy() { kickRig = null; }

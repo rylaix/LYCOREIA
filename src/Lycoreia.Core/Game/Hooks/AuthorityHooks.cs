@@ -43,6 +43,11 @@ namespace Lycoreia.Game.Hooks
             yield return AccessTools.Method(typeof(LuckySlimeProduceCoins), nameof(LuckySlimeProduceCoins.ProduceCoins));
             yield return AccessTools.Method(typeof(GiantEggBreakOnImpact), nameof(GiantEggBreakOnImpact.BreakOpen));
             yield return AccessTools.Method(typeof(SpawnGiantEgg), nameof(SpawnGiantEgg.CreateGiantEgg));
+            // replicas run the owner's subbehaviour (SlimeBehaviourSync): these Actions destroy the slime or spawn actors
+            yield return AccessTools.Method(typeof(LuckySlimeFlee), nameof(LuckySlimeFlee.Action));
+            yield return AccessTools.Method(typeof(SlimeFlee), nameof(SlimeFlee.Action));
+            yield return AccessTools.Method(typeof(Il2CppMonomiPark.SlimeRancher.Slime.Shadow.ShadowSlimeScatter), nameof(Il2CppMonomiPark.SlimeRancher.Slime.Shadow.ShadowSlimeScatter.Action));
+            yield return AccessTools.Method(typeof(ShootSnowballs), nameof(ShootSnowballs.ShootSnowball));
         }
         static bool Prefix(Component __instance) => BehaviourAuthority.ShouldRun(__instance);
     }

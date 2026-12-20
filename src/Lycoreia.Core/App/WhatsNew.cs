@@ -15,113 +15,124 @@ namespace Lycoreia
 
         public static readonly List<Section> Sections = new List<Section>
         {
-            new Section { Title = "New: play together through Steam", Tab = "Steam", Items =
+            new Section { Title = "New: how friends move", Tab = "Players", Items =
             {
-                new Item("Join through Steam", "Friends join your world through Steam: no port forwarding, and it works even when your provider blocks incoming connections (shared \"grey\" IP).", "Host your world. Your friend opens Multiplayer > Join a friend > Steam friends and clicks your name."),
-                new Item("Steam friends list", "Steam friends with an open world show up on the Join page, and you get a notice when one of them opens their world.", "Ask a Steam friend to host, then open Multiplayer > Join a friend > Steam friends."),
-                new Item("Let-in codes", "Playing without Steam and the host cannot be reached directly? You get a short let-in code, and the host pastes it on their hosting page.", "Join with a code. If the menu asks, send the host your let-in code."),
-                new Item("Same house, same code", "Players behind the same router can join each other with a join code again.", "Join a friend on the same Wi-Fi with their code."),
-                new Item("Spanish", "Lycoreia now speaks Spanish, and the Russian text was rewritten to read naturally.", "Choose Spanish in the game's language settings."),
+                new Item("Turning like a person", "When a friend looks around, the head turns first, then the chest, and the feet only step on a big turn. While they stand still, their feet stay planted.", "Stand still and spin the camera while a friend watches you."),
+                new Item("Two-handed vacpack", "Your friend holds the vacpack with both hands and points it where they aim. The suction stream comes straight out of the nozzle.", "Look up and down while you vacuum."),
+                new Item("A working vacpack", "Switching slots slides the front handle back, as in first person. The coil and the nozzle spin when vacuuming or shooting, and the coil changes colour.", "Switch slots and shoot while a friend watches."),
+                new Item("Shots with weight", "Every shot kicks the vacpack back into the shoulder. The Pulse Wave and the jetpack move the body too.", "Shoot a few plorts in a row next to a friend."),
+                new Item("Controller in menus", "The Lycoreia menus work with a controller, and text fields open an on-screen keyboard. F8 opens the Multiplayer menu.", "Press View/Select on the main menu."),
             } },
-            new Section { Title = "New: co-op features", Tab = "Co-op", Items =
+            new Section { Title = "New: one world for everyone", Tab = "World", Items =
             {
-                new Item("Boost jump", "Players are now solid: stand on a friend and jump to reach much higher.", "Have a friend stand still, jump onto their head, then jump again."),
-                new Item("Co-op wheel", "Hold the ping button (middle mouse) on a corral, garden, silo, Gordo or any spot to pin jobs for each other, claim them and tick them off. Jobs show on the compass and above the spot.", "Hold the middle mouse button while looking at a corral and pick \"Job: Feed this corral\"."),
-                new Item("Expeditions", "Timed goals you play together (Plort Rush, Gordo Feast, Treasure Trail...). Finishing one pays the shared ranch.", "Pause > Multiplayer > Co-op board > Expeditions > Harvest Run, then vacuum up food together."),
-                new Item("Slime notes", "Leave a note on a corral or a Gordo: everyone sees it floating above it.", "Hold the middle mouse button on a Gordo and pick a note, or \"write your own...\"."),
-                new Item("Session recap", "What everyone did this session: plorts sold, slimes caught, money earned, jobs done.", "Pause > Multiplayer > Co-op board > Recap, or the main menu after you leave."),
-                new Item("Update notice", "The main menu tells you when GitHub or Nexus Mods has a newer version.", "Shown at the top of the main menu as soon as the game starts."),
+                new Item("Slimes act together", "Every slime and chicken does the same thing on every screen: hops, naps, rolls, roars and explosions happen at the same moment for everyone.", "Stand next to a friend near Boom Slimes or Saber Slimes and watch the same slime."),
+                new Item("Feel the blast", "A Boom Slime's explosion, a Feral Slime Stomp or an Angler Slime's daze hits every player nearby, not only the one whose game runs the slime.", "As the joining player, walk up to a Boom Slime far away from the host."),
+                new Item("Storms for two", "In a Thunderstorm, lightning strikes and tornadoes hit the same spot for everyone, and lightning drops land once.", "Wait out a Thunderstorm together."),
+                new Item("Radiant Slimes", "Radiant Slimes caught by any player count for the shared ranch and stay in the host's save.", ""),
+                new Item("Host's world settings", "Tarr, Feral Aggression and damage come from the host's world while you play together. Your own settings come back when you leave.", "Join a world that has Tarr turned off."),
+                new Item("The Caretaker", "The Caretaker waits in the same spot for every player.", ""),
+            } },
+            new Section { Title = "New: gadgets and ranch", Tab = "Ranch", Items =
+            {
+                new Item("Shared gadget storage", "Items in Warp Depots, Linked Cannons, Stunt Cannons and Display Cases are the same for every player and stay in the host's save.", "Put a plort into a Warp Depot and let your friend take it out of the linked one."),
+                new Item("Decorizer", "Whatever anyone stores in the Decorizer, and its settings, is shared.", "As the joining player, put decorations into the Decorizer."),
+                new Item("Snares and Echo Nets", "Bait, snared Gordos and Echo Net drops are the same for everyone, and each drop comes once.", "Bait a Gordo Snare and check it from the other game."),
+                new Item("7Zee Rewards Club", "Plorts anyone deposits fill the same reward bars, and each reward is handed out once.", "Deposit plorts for 7Zee rewards together."),
+                new Item("Colours and styles", "Ranch colours picked by anyone and Secret Styles anyone finds are shared.", "Change the ranch colours in the Ranch House."),
+                new Item("No more doubles", "Chicken Cloners, Phase Lemons, Puddle and Fire Slimes, pollen and vine bulbs no longer make extra copies on the other player's game.", "Drop a chicken into a Chicken Cloner while a friend watches."),
             } },
             new Section { Title = "Fixed", Tab = "Fixed", Items =
             {
-                new Item("Radiant slimes", "Radiant slimes look radiant for everyone and stay radiant after a friend vacuums them up and shoots them out.", "Vacuum up a radiant slime and shoot it out next to your friend."),
-                new Item("Shop for everyone", "A joining player buys in the shop (toys and more) just like in single player. Sold-out items and purchase limits are shared.", "Join a friend and buy something in the shop."),
-                new Item("Grey Labyrinth", "Unstable objects in the Grey Labyrinth no longer multiply for the other player.", ""),
-                new Item("Hosting explains problems", "The hosting page says why friends cannot reach you (shared provider address, a second router, a VPN, Windows Firewall) and what to do.", ""),
-                new Item("Silos and collectors", "Silos, plort collectors and auto-feeders now sync, and collectors no longer double plorts.", "Collect plorts with a corral collector; both players see the same silo count."),
-                new Item("Gates and doors", "Gates, ranch expansions, plort doors, puzzle slots and prisma barriers opened by one player open for everyone.", "Open a gate or buy an expansion; the other player sees it open."),
-                new Item("Old saves", "Corrals and plot upgrades from saves made before playing together now appear for the guest too.", "Join a save that already has corrals."),
-                new Item("Ringtails", "Ringtail slimes no longer multiply at dawn and dusk.", "Watch ringtails turn to stone and wake up with both players nearby."),
-                new Item("Eaten food", "Food eaten by a slime disappears for everyone (no more endless chickens).", "Shoot a chicken into the other player's corral."),
-                new Item("Avatars", "Other players' heads no longer spin, and avatars no longer spin during short lag.", ""),
-                new Item("Leaving", "The host returning to the main menu now ends the session cleanly.", ""),
-                new Item("Stability", "Fewer errors near unloaded doors; plorts no longer show up slime-sized.", ""),
+                new Item("Ember Valley trips", "A joining player coming back from Ember Valley no longer lands on an error screen.", ""),
+                new Item("Tarr", "Tarr that fall into water or the sea die for every player, and the Grey Labyrinth Tarr grows the same for everyone.", ""),
+                new Item("Upgrade components", "Components looted by any player go to the shared ranch. Components missing from older saves are given back.", "Open a Treasure Pod with a component as the joining player."),
+                new Item("Gordos", "Gordos fed by a joining player burst even when the host is far away, pay their reward once and show on every map.", ""),
+                new Item("Doors and skins", "Doors and gates the host opened are open for a late joiner, and the host's vac and ranch skins work for them.", ""),
+                new Item("Vacuuming", "Picking up items a friend just shot out no longer lags, and plorts and fruit no longer vanish for a joining player.", ""),
+                new Item("Crates and fruit", "A joining player no longer spawns extra crates and fruit on every zone visit.", ""),
             } },
         };
 
         public static readonly List<Section> SectionsRu = new List<Section>
         {
-            new Section { Title = "Новое: игра вместе через Steam", Tab = "Steam", Items =
+            new Section { Title = "Новое: как двигаются друзья", Tab = "Игроки", Items =
             {
-                new Item("Подключение через Steam", "Друзья заходят в твой мир через Steam: порты пробрасывать не нужно, и всё работает, даже если провайдер не пропускает входящие подключения («серый» IP).", "Открой мир для друзей. Друг нажимает Multiplayer > Присоединиться к другу > Друзья в Steam и выбирает тебя."),
-                new Item("Друзья в Steam", "Друзья в Steam с открытым миром видны на странице подключения, а когда кто-то из них открывает мир, приходит уведомление.", "Попроси друга в Steam открыть мир и загляни в Multiplayer > Присоединиться к другу > Друзья в Steam."),
-                new Item("Коды входа", "Играешь без Steam, а к хосту не подключиться напрямую? Ты получишь короткий код входа, и хост вставит его на странице хостинга.", "Подключись по коду. Если меню попросит, отправь хосту свой код входа."),
-                new Item("Из одного дома", "Игроки за одним роутером снова могут подключаться друг к другу по коду.", "Подключись по коду к другу в той же сети Wi-Fi."),
-                new Item("Испанский язык", "Lycoreia теперь говорит по-испански, а русские тексты переписаны и звучат естественнее.", "Выбери испанский в настройках языка игры."),
+                new Item("Живые повороты", "Когда друг оглядывается, сначала поворачивается голова, потом грудь, а ноги переступают только при большом повороте. Пока друг стоит, ноги не скользят.", "Стой на месте и покрути камеру, пока друг смотрит на тебя."),
+                new Item("Вакпак в двух руках", "Друг держит вакпак обеими руками и направляет его туда, куда смотрит. Поток всасывания идёт прямо из сопла.", "Посмотри вверх и вниз, пока всасываешь."),
+                new Item("Вакпак в деле", "При смене отсека передняя рукоять отъезжает назад, как от первого лица. Спираль и сопло крутятся при всасывании и выстреле, а спираль меняет цвет.", "Переключи отсек и выстрели, пока друг смотрит."),
+                new Item("Отдача", "Каждый выстрел толкает вакпак назад, в плечо. Импульсная волна и реактивный ранец тоже двигают тело.", "Выстрели несколько плортов подряд рядом с другом."),
+                new Item("Геймпад в меню", "Меню Lycoreia работают с геймпадом, а поля ввода открывают экранную клавиатуру. F8 открывает меню Multiplayer.", "Нажми View/Select в главном меню."),
             } },
-            new Section { Title = "Новое в совместной игре", Tab = "Совместная игра", Items =
+            new Section { Title = "Новое: один мир на всех", Tab = "Мир", Items =
             {
-                new Item("Прыжок с головы друга", "Игроки теперь твёрдые: встань на друга и прыгни, чтобы взлететь гораздо выше.", "Пусть друг постоит на месте, запрыгни ему на голову и прыгни ещё раз."),
-                new Item("Колесо заданий", "Зажми кнопку метки (средняя кнопка мыши), глядя на загон, сад, силос, гордо или любое место: оставляй друг другу задания, бери их на себя и отмечай выполненными. Задания видны на компасе и над самим местом.", "Зажми среднюю кнопку мыши, глядя на загон, и выбери «Задание: накормить этот загон»."),
-                new Item("Экспедиции", "Общие цели на время («Плортовая лихорадка», «Пир для гордо», «Тропа сокровищ»...). За выполненную экспедицию награду получает общее ранчо.", "Меню паузы > Multiplayer > Общая доска > Экспедиции > «Сбор урожая», а потом собирайте еду вместе."),
-                new Item("Заметки", "Оставь заметку на загоне или у гордо: все увидят её над ним.", "Зажми среднюю кнопку мыши, глядя на гордо, и выбери заметку или «написать своё...»."),
-                new Item("Итоги сессии", "Что сделал каждый за сессию: проданные плорты, пойманные слаймы, заработанные нью-баксы, выполненные задания.", "Меню паузы > Multiplayer > Общая доска > Итоги, а после выхода из игры они есть в главном меню."),
-                new Item("Уведомление об обновлении", "Главное меню подскажет, если на GitHub или Nexus Mods вышла новая версия.", "Оно появляется вверху главного меню сразу после запуска игры."),
+                new Item("Слаймы заодно", "Каждый слайм и каждая курица ведут себя одинаково на всех экранах: прыжки, сон, катание, рык и взрывы происходят у всех в один момент.", "Встань рядом с другом возле бум-слаймов или саблезубых слаймов и смотрите на одного и того же слайма."),
+                new Item("Взрывная волна", "Взрыв бум-слайма, стук дикого слайма или оглушение удильщика-слайма задевают всех игроков рядом, а не только того, чья игра управляет слаймом.", "Присоединившись к другу, подойди к бум-слайму подальше от хоста."),
+                new Item("Гроза на двоих", "Во время грозы молнии и торнадо бьют в одно и то же место у всех, а то, что остаётся после молнии, выпадает один раз.", "Переждите грозу вместе."),
+                new Item("Лучистые слаймы", "Лучистые слаймы, пойманные любым игроком, засчитываются общему ранчо и остаются в сохранении хоста.", ""),
+                new Item("Настройки мира хоста", "Пока вы играете вместе, варры, уровень агрессии диких слаймов и урон берутся из мира хоста. Твои настройки вернутся, когда выйдешь.", "Подключись к миру, где варры выключены."),
+                new Item("Хранитель", "Хранитель ждёт в одном и том же месте у всех игроков.", ""),
+            } },
+            new Section { Title = "Новое: устройства и ранчо", Tab = "Ранчо", Items =
+            {
+                new Item("Общие хранилища", "Предметы в варп-хранилищах, сопряжённых пушках, пушках для трюков и стеклянных шкафах одинаковы у всех и остаются в сохранении хоста.", "Положи плорт в варп-хранилище, а друг пусть заберёт его из сопряжённого."),
+                new Item("Декоратор", "Всё, что кто-то кладёт в декоратор, и его настройки теперь общие.", "Присоединившись к другу, положи украшения в декоратор."),
+                new Item("Ловушки и эхоловы", "Приманка, пойманные гордо и добыча из эхоловов одинаковы у всех, и каждая добыча выпадает один раз.", "Положи приманку в ловушку на гордо и проверь её из игры друга."),
+                new Item("Премиальный клуб 7Zee", "Плорты, которые сдаёт любой игрок, заполняют одни и те же шкалы наград, а каждая награда выдаётся один раз.", "Сдавайте плорты за награды клуба 7Zee вместе."),
+                new Item("Цвета и тайные стили", "Цвета ранчо, выбранные кем угодно, и найденные тайные стили теперь общие.", "Поменяй цвета ранчо в доме на ранчо."),
+                new Item("Больше никаких копий", "Клонирователи куриц, фазовые лимоны, лужицы-слаймы и огненные слаймы, пыльца и почки лозы больше не создают лишние копии в игре другого игрока.", "Брось курицу в клонирователь куриц, пока друг смотрит."),
             } },
             new Section { Title = "Исправлено", Tab = "Исправлено", Items =
             {
-                new Item("Лучистые слаймы", "Лучистые слаймы выглядят лучистыми у всех и остаются такими, даже если друг втянет их вакпаком и выстрелит обратно.", "Втяни лучистого слайма вакпаком и выстрели им рядом с другом."),
-                new Item("Покупки в магазине", "Подключившийся игрок покупает в магазине (игрушки и не только) так же, как в одиночной игре. Распроданные товары и лимиты покупок общие.", "Подключись к другу и купи что-нибудь в магазине."),
-                new Item("Серый лабиринт", "Нестабильные предметы в Сером лабиринте больше не размножаются у другого игрока.", ""),
-                new Item("Подсказки при хостинге", "Страница хостинга объясняет, почему друзья не могут к тебе подключиться («серый» IP, второй роутер, VPN, брандмауэр Windows), и что с этим делать.", ""),
-                new Item("Силосы и сборщики", "Силосы, плортосборники и автокормушки теперь синхронизируются, а плорты в сборниках больше не удваиваются.", "Собери плорты плортосборником в загоне: у обоих игроков в силосе будет одинаковое число."),
-                new Item("Врата и двери", "Врата, расширения ранчо, врата плортов, ячейки головоломок и призматические барьеры, открытые одним игроком, открываются у всех.", "Открой врата или купи расширение: второй игрок увидит, что оно открылось."),
-                new Item("Старые сохранения", "Загоны и улучшения участков из сохранений, созданных до совместной игры, теперь видны и гостю.", "Подключись к сохранению, где уже есть загоны."),
-                new Item("Кольцехвосты", "Кольцехвостые слаймы больше не размножаются на рассвете и закате.", "Понаблюдай, как кольцехвосты каменеют и просыпаются, пока оба игрока рядом."),
-                new Item("Съеденная еда", "Еда, которую съел слайм, исчезает у всех: бесконечных куриц больше нет.", "Выстрели курицей в загон другого игрока."),
-                new Item("Аватары", "Головы других игроков больше не вертятся, а аватары не крутятся при коротких лагах.", ""),
-                new Item("Выход из игры", "Когда хост выходит в главное меню, сессия завершается корректно.", ""),
-                new Item("Стабильность", "Меньше ошибок рядом с незагруженными дверями, а плорты больше не появляются размером со слайма.", ""),
+                new Item("Поездки в Тлеющую долину", "Присоединившийся игрок, возвращаясь из Тлеющей долины, больше не попадает на экран ошибки.", ""),
+                new Item("Варры", "Варры, упавшие в воду или в море, погибают у всех, а варр в Сером лабиринте растёт у всех одинаково.", ""),
+                new Item("Компоненты улучшений", "Компоненты, найденные любым игроком, идут на общее ранчо. Компоненты, потерянные в старых сохранениях, возвращаются.", "Присоединившись к другу, открой сокровищницу с компонентом."),
+                new Item("Гордо", "Гордо, которых кормит присоединившийся игрок, лопаются, даже если хост далеко, выдают награду один раз и видны на всех картах.", ""),
+                new Item("Двери и стили", "Двери и ворота, которые открыл хост, открыты и для тех, кто подключился позже, а стили вакпака и ранчо хоста доступны им тоже.", ""),
+                new Item("Всасывание", "Подбирать предметы, которые друг только что выстрелил, теперь можно без задержки, а плорты и фрукты больше не пропадают у присоединившегося игрока.", ""),
+                new Item("Ящики и фрукты", "Присоединившийся игрок больше не создаёт лишние ящики и фрукты при каждом входе в зону.", ""),
             } },
         };
 
         public static readonly List<Section> SectionsEs = new List<Section>
         {
-            new Section { Title = "Novedad: juega con amigos por Steam", Tab = "Steam", Items =
+            new Section { Title = "Novedad: cómo se mueven tus amigos", Tab = "Jugadores", Items =
             {
-                new Item("Únete por Steam", "Tus amigos entran en tu mundo por Steam: sin abrir puertos, y funciona aunque tu proveedor bloquee las conexiones entrantes (IP compartida).", "Abre tu mundo. Tu amigo pulsa Multiplayer > Unirse a un amigo > Amigos de Steam y elige tu nombre."),
-                new Item("Amigos de Steam", "Tus amigos de Steam con un mundo abierto aparecen en la página para unirse, y recibes un aviso cuando alguno abre su mundo.", "Pide a un amigo de Steam que abra su mundo y mira Multiplayer > Unirse a un amigo > Amigos de Steam."),
-                new Item("Códigos de acceso", "¿Juegas sin Steam y no puedes conectar directamente con el anfitrión? Recibes un código de acceso corto, y el anfitrión lo pega en su página.", "Únete con un código. Si el menú lo pide, envía tu código de acceso al anfitrión."),
-                new Item("Desde la misma casa", "Los jugadores conectados al mismo router vuelven a poder unirse con un código.", "Únete con su código a un amigo que esté en tu misma red Wi-Fi."),
-                new Item("Español", "Lycoreia ahora habla español, y los textos en ruso se reescribieron para que suenen naturales.", "Elige español en los ajustes de idioma del juego."),
+                new Item("Giros naturales", "Cuando un amigo mira a su alrededor, primero gira la cabeza, luego el pecho, y los pies solo dan un paso en un giro grande. Mientras está quieto, los pies no se deslizan.", "Quédate quieto y gira la cámara mientras tu amigo te mira."),
+                new Item("Vacpack a dos manos", "Tu amigo sujeta el vacpack con las dos manos y apunta adonde mira. El chorro de aspiración sale recto de la boquilla.", "Mira arriba y abajo mientras aspiras."),
+                new Item("Un vacpack que funciona", "Al cambiar de ranura, el asa delantera se desliza hacia atrás, como en primera persona. La espiral y la boquilla giran al aspirar y al disparar, y la espiral cambia de color.", "Cambia de ranura y dispara mientras tu amigo mira."),
+                new Item("Retroceso", "Cada disparo empuja el vacpack hacia el hombro. La Onda de Pulso y el jetpack también mueven el cuerpo.", "Dispara varios plorts seguidos junto a un amigo."),
+                new Item("Mando en los menús", "Los menús de Lycoreia funcionan con mando, y los campos de texto abren un teclado en pantalla. F8 abre el menú Multiplayer.", "Pulsa View/Select en el menú principal."),
             } },
-            new Section { Title = "Novedades del modo cooperativo", Tab = "Cooperativo", Items =
+            new Section { Title = "Novedad: un mismo mundo para todos", Tab = "Mundo", Items =
             {
-                new Item("Salto impulsado", "Los jugadores ahora son sólidos: súbete encima de un amigo y salta para llegar mucho más alto.", "Pide a un amigo que se quede quieto, salta sobre su cabeza y vuelve a saltar."),
-                new Item("Rueda cooperativa", "Mantén el botón de marcar (botón central del ratón) sobre un corral, un jardín, un silo, un Gordo o cualquier lugar para fijar tareas para el grupo, tomarlas y marcarlas como hechas. Las tareas aparecen en la brújula y sobre el lugar.", "Mantén el botón central del ratón mientras miras un corral y elige «Tarea: Alimentar este corral»."),
-                new Item("Expediciones", "Metas con tiempo para jugar en equipo (Fiebre del Plort, Festín de Gordos, Ruta del Tesoro...). Completar una da newbucks al rancho compartido.", "Pausa > Multiplayer > Tablón cooperativo > Expediciones > Gran Cosecha, y después recoge comida con tus amigos."),
-                new Item("Notas", "Deja una nota en un corral o un Gordo: todos la verán flotando encima.", "Mantén el botón central del ratón sobre un Gordo y elige una nota, o «escribir la tuya...»."),
-                new Item("Resumen de la sesión", "Lo que hizo cada uno en la sesión: plorts vendidos, slimes atrapados, newbucks ganados, tareas completadas.", "Pausa > Multiplayer > Tablón cooperativo > Resumen, o el menú principal después de salir."),
-                new Item("Aviso de actualización", "El menú principal te avisa cuando hay una versión nueva en GitHub o Nexus Mods.", "Aparece arriba en el menú principal nada más iniciar el juego."),
+                new Item("Slimes sincronizados", "Cada slime y cada gallina hace lo mismo en todas las pantallas: saltos, siestas, giros, rugidos y explosiones ocurren a la vez para todos.", "Ponte junto a un amigo cerca de Slimes Búm o Slimes Sable y mirad el mismo slime."),
+                new Item("Siente la explosión", "La explosión de un Slime Búm, el Pisotón de Slime Salvaje o el aturdimiento de un Slime Pescador alcanzan a todos los jugadores cercanos, no solo a quien controla el slime.", "Al unirte a un amigo, acércate a un Slime Búm lejos del anfitrión."),
+                new Item("Tormentas para dos", "En una Tormenta eléctrica, los rayos y los tornados caen en el mismo sitio para todos, y lo que deja el rayo cae una sola vez.", "Esperad juntos a que pase una Tormenta eléctrica."),
+                new Item("Slimes radiantes", "Los Slimes radiantes que atrapa cualquier jugador cuentan para el rancho compartido y se quedan en la partida del anfitrión.", ""),
+                new Item("Ajustes del anfitrión", "Mientras jugáis juntos, el Alquitrrán, la Agresión salvaje y el daño vienen del mundo del anfitrión. Tus ajustes vuelven cuando sales.", "Únete a un mundo con el Alquitrrán desactivado."),
+                new Item("El Cuidador", "El Cuidador espera en el mismo sitio para todos los jugadores.", ""),
+            } },
+            new Section { Title = "Novedad: artefactos y rancho", Tab = "Rancho", Items =
+            {
+                new Item("Almacenes compartidos", "Lo que hay en los Depósitos Cronotemporales, Cañones de enlace, Cañones de acrobacias y Expositores es igual para todos y se guarda en la partida del anfitrión.", "Mete un plort en un Depósito Cronotemporal y que tu amigo lo saque del enlazado."),
+                new Item("Decorizador", "Lo que cualquiera guarda en el Decorizador, y sus ajustes, se comparte.", "Al unirte a un amigo, mete decoraciones en el Decorizador."),
+                new Item("Cepos y Redes Eco", "El cebo, los Gordos atrapados y lo que dan las Redes Eco es igual para todos, y cada objeto aparece una sola vez.", "Pon cebo en un Cepo de Gordo y compruébalo desde el otro juego."),
+                new Item("Recompensas del Club 7Zee", "Los plorts que entrega cualquiera llenan las mismas barras de recompensa, y cada recompensa se entrega una sola vez.", "Entregad plorts juntos para las recompensas del Club 7Zee."),
+                new Item("Colores y estilos", "Los colores del rancho que elige cualquiera y los Estilos Secretos que encuentra se comparten.", "Cambia los colores del rancho en la Casa Rancho."),
+                new Item("Se acabaron las copias", "Los Clonadores de Pollos, los Limones Fase, los Slimes Charco y Fuego, el polen y los capullos de enredadera ya no crean copias de más en el juego del otro jugador.", "Echa un pollo en un Clonador de Pollos mientras tu amigo mira."),
             } },
             new Section { Title = "Correcciones", Tab = "Correcciones", Items =
             {
-                new Item("Slimes radiantes", "Los slimes radiantes se ven radiantes para todos y lo siguen siendo aunque un amigo los aspire y los dispare.", "Aspira un slime radiante y dispáralo junto a tu amigo."),
-                new Item("Compras en la tienda", "El jugador invitado compra en la tienda (juguetes y más) igual que en una partida individual. Los artículos agotados y los límites de compra se comparten.", "Únete a un amigo y compra algo en la tienda."),
-                new Item("El Laberinto Gris", "Los objetos inestables del Laberinto Gris ya no se multiplican para el otro jugador.", ""),
-                new Item("Ayuda para anfitriones", "La página de anfitrión explica por qué tus amigos no pueden conectar (IP compartida, un segundo router, una VPN, el Firewall de Windows) y qué hacer.", ""),
-                new Item("Silos y recolectores", "Los silos, los recolectores de plorts y los autoalimentadores ahora se sincronizan, y los recolectores ya no duplican plorts.", "Recoge plorts con el recolector de un corral; ambos jugadores ven la misma cantidad en el silo."),
-                new Item("Portones y puertas", "Los portones, las expansiones de rancho, las puertas de plorts, las ranuras de puzle y las barreras prismáticas que abre un jugador se abren para todos.", "Abre un portón o compra una expansión; el otro jugador la verá abierta."),
-                new Item("Partidas antiguas", "Los corrales y las mejoras de parcelas de partidas creadas antes de jugar juntos ahora también aparecen para el invitado.", "Únete a una partida que ya tenga corrales."),
-                new Item("Colianillados", "Los slimes colianillados ya no se multiplican al amanecer y al anochecer.", "Mira cómo los colianillados se convierten en piedra y despiertan con ambos jugadores cerca."),
-                new Item("Comida que desaparece", "La comida que se come un slime desaparece para todos (se acabaron las gallinas infinitas).", "Dispara una gallina al corral del otro jugador."),
-                new Item("Avatares", "Las cabezas de los demás jugadores ya no giran, y los avatares ya no dan vueltas con el lag breve.", ""),
-                new Item("Salir", "Cuando el anfitrión vuelve al menú principal, la sesión termina correctamente.", ""),
-                new Item("Estabilidad", "Menos errores cerca de puertas no cargadas; los plorts ya no aparecen del tamaño de un slime.", ""),
+                new Item("Valle de Brasas", "Un jugador unido que vuelve del Valle de Brasas ya no acaba en una pantalla de error.", ""),
+                new Item("Alquitrrán", "El Alquitrrán que cae al agua o al mar muere para todos, y el Alquitrrán del Laberinto Gris crece igual para todos.", ""),
+                new Item("Componentes de mejora", "Los componentes que consigue cualquier jugador van al rancho compartido. Los que faltaban en partidas antiguas se devuelven.", "Al unirte a un amigo, abre una Vaina de Tesoro con un componente."),
+                new Item("Gordos", "Los Gordos que alimenta un jugador unido explotan aunque el anfitrión esté lejos, dan su recompensa una vez y salen en todos los mapas.", ""),
+                new Item("Puertas y estilos", "Las puertas y verjas que abrió el anfitrión están abiertas para quien se une más tarde, y los estilos de vacpack y de rancho del anfitrión también le sirven.", ""),
+                new Item("Aspirar", "Recoger lo que un amigo acaba de disparar ya no va con retraso, y los plorts y la fruta ya no desaparecen para un jugador unido.", ""),
+                new Item("Cajas y fruta", "Un jugador unido ya no crea cajas y fruta de más cada vez que entra en una zona.", ""),
             } },
         };
 
-        /// <summary>The release notes in the given game language ("ru", "es", anything else = English).</summary>
         public static List<Section> For(string lang) => lang == "ru" ? SectionsRu : lang == "es" ? SectionsEs : Sections;
     }
 }

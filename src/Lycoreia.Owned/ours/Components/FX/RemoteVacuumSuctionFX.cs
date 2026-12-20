@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Rylaix and Kum1te. All rights reserved.
 // Lycoreia Source-Available License 1.0 - see LICENSE. Copying, redistribution and derivative works are prohibited.
 using Lycoreia.Owned.Shared.Managers;
+using Il2CppInterop.Runtime.Attributes;
 using Il2CppMonomiPark.SlimeRancher.Player.PlayerItems;
 using UnityEngine.VFX;
 
@@ -61,6 +62,9 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
     private Quaternion[] lassoBase = Array.Empty<Quaternion>();
     private Vector3 lassoTip;
     private Vector3 lassoTipVelocity;
+#if LYCOREIA_TEST
+    internal float NozzleGap = -1, AxisError = -1;
+#endif
 
     private readonly record struct PendingPose(uint Sequence, Vector3 Position, Quaternion Rotation, bool Holding);
     private bool remoteHolding;
@@ -116,6 +120,8 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
         return localReplicatedBody;
     }
 
+    private Lycoreia.Players.AvatarSmoother? senderBody;
+
     internal static void ApplySuctionPose(string playerId, uint sequence, Vector3 position, Quaternion rotation,
         bool holding = false)
     {
@@ -128,6 +134,12 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
             if (!component)
                 return;
 
+            if (Lycoreia.Game.Avatars.RemoteAvatars.All.TryGetValue(playerId, out var avatar))
+            {
+                component.senderBody = avatar.Smoother;
+                component.remoteBody = avatar;
+                avatar.Suction = component;
+            }
             component.ApplyPose(sequence, position, rotation, holding);
             return;
         }
@@ -140,6 +152,7 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
         if (hasRemotePose && !IsNewerSequence(sequence, lastRemotePoseSequence))
             return;
 
+        remoteBody?.Actions.RefreshSuction();
         var snap = !hasRemotePose;
         hasRemotePose = true;
         lastRemotePoseSequence = sequence;
@@ -270,15 +283,30 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
 
     private void LateUpdate()
     {
+        // A registered avatar drives this after both animation and procedural IK.
+        if (remoteBody == null) PoseAfterAvatar();
+    }
+
+    [HideFromIl2Cpp]
+    internal void PoseAfterAvatar()
+    {
         if (!visualInstance || !visualInstance.activeSelf)
             return;
 
         FollowRemoteBody();
+        ApplyLasso();
+#if LYCOREIA_TEST
+        if (remoteBody?.Hold is { Ready: true } hold)
+        {
+            var cone = visualInstance.transform;
+            NozzleGap = Vector3.Distance(cone.position, hold.Mechanism.Mouth);
+            AxisError = Vector3.Angle(cone.up, hold.Direction);
+        }
+#endif
 
         // Runs after the Animator has written its own property-block values for this frame.
-        nozzlePropertyBlock ??= new MaterialPropertyBlock();
         var nozzlePosition = visualInstance.transform.position;
-        var windDistance = Physics.Raycast(nozzlePosition, visualInstance.transform.forward, out var hit,
+        var windDistance = Physics.Raycast(nozzlePosition, visualInstance.transform.up, out var hit,
             RemoteVacWindRayLength, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
             ? hit.distance
             : RemoteVacWindMaxDistance;
@@ -304,29 +332,22 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
 
     private void FollowRemoteBody()
     {
-        if (!hasRemotePose)
-            return;
-
-        // Ease only between the 10 Hz pose samples; the body itself is already the smoothed avatar.
-        var ease = 1f - Mathf.Exp(-PoseEaseRate * UnityEngine.Time.unscaledDeltaTime);
-        displayedLocalPosition = Vector3.Lerp(displayedLocalPosition, remoteNozzlePosition, ease);
-        displayedLocalRotation = Quaternion.Slerp(displayedLocalRotation, remoteNozzleRotation, ease);
-        var bodyRotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
-        var packetPosition = transform.position + bodyRotation * displayedLocalPosition;
-        var packetRotation = bodyRotation * displayedLocalRotation;
-
-        // Base pinned exactly to the visible vac barrel; direction is the sender's own aim (body-relative, eased).
-        // No learned bone->aim offset: over real latency it absorbed arm/aim timing differences and tilted the cone.
-        if (!gunBone)
-            gunBone = FindNozzleAnchor(transform);
-        if (gunBone)
-            packetPosition = gunBone!.position;
-        visualInstance!.transform.SetPositionAndRotation(packetPosition, packetRotation);
-        ApplyLasso();
-
-        if (remoteBody == null)
-            foreach (var avatar in Lycoreia.Game.Avatars.RemoteAvatars.All.Values)
-                if (avatar.Root == gameObject) { remoteBody = avatar; break; }
+        var hold = remoteBody?.Hold;
+        var cone = visualInstance!.transform;
+        if (hold != null && hold.Ready)
+        {
+            // The cone emits along local Y. Its local Z points down the housing.
+            cone.SetPositionAndRotation(hold.Nozzle, Quaternion.LookRotation(-hold.Up, hold.Direction));
+        }
+        else if (hasRemotePose)
+        {
+            float ease = 1 - Mathf.Exp(-PoseEaseRate * UnityEngine.Time.unscaledDeltaTime);
+            displayedLocalPosition = Vector3.Lerp(displayedLocalPosition, remoteNozzlePosition, ease);
+            displayedLocalRotation = Quaternion.Slerp(displayedLocalRotation, remoteNozzleRotation, ease);
+            var body = Quaternion.Euler(0, senderBody?.Yaw ?? transform.eulerAngles.y, 0);
+            cone.SetPositionAndRotation(gunBone ? gunBone!.position : transform.position + body * displayedLocalPosition,
+                body * displayedLocalRotation);
+        }
         if (visualAnimator && remoteBody != null)
         {
             visualAnimator!.SetBool(ConeMovingId, remoteBody!.Moving);
@@ -334,30 +355,28 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
         }
     }
 
-    private void ApplyLasso()
+    private void RestoreLasso()
     {
-        if (lassoJoints.Length == 0)
-        {
-            // joint1 is the base at the nozzle; joint2..joint6 are nested children toward the tip.
-            lassoJoints = visualInstance!.GetComponentsInChildren<Transform>(true)
-                .Where(child => child && child.name.StartsWith("joint"))
-                .OrderBy(child => child.name, StringComparer.Ordinal)
-                .ToArray();
-            lassoWritten = new Quaternion[lassoJoints.Length];
-            lassoBase = new Quaternion[lassoJoints.Length];
-            swayInitialized = false;
-        }
-        if (lassoJoints.Length < 3)
+        if (!swayInitialized)
             return;
 
-        // Undo last frame's bend unless the Animator already rewrote the joint this frame.
+        // Preserve any joint rotations supplied by the animator this frame.
         for (var index = 1; index < lassoJoints.Length; index++)
         {
             var joint = lassoJoints[index];
-            if (swayInitialized && Quaternion.Angle(joint.localRotation, lassoWritten[index]) < 0.01f)
+            if (joint && Quaternion.Angle(joint.localRotation, lassoWritten[index]) < 0.01f)
                 joint.localRotation = lassoBase[index];
-            lassoBase[index] = joint.localRotation;
         }
+    }
+
+    private void ApplyLasso()
+    {
+        if (lassoJoints.Length < 3)
+            return;
+
+        RestoreLasso();
+        for (var index = 1; index < lassoJoints.Length; index++)
+            lassoBase[index] = lassoJoints[index].localRotation;
 
         var root = lassoJoints[0].position;
         var straightTip = lassoJoints[^1].position;
@@ -407,6 +426,7 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (remoteBody != null && remoteBody.Suction == this) remoteBody.Suction = null;
         if (visualInstance)
         {
             Object.Destroy(visualInstance);
@@ -581,6 +601,15 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
             return false;
         }
 
+        gunBone = anchor;
+        nozzlePropertyBlock ??= new MaterialPropertyBlock();
+        foreach (var avatar in Lycoreia.Game.Avatars.RemoteAvatars.All.Values)
+            if (avatar.Root == gameObject)
+            {
+                remoteBody = avatar;
+                avatar.Suction = this;
+                break;
+            }
         visualInstance = Object.Instantiate(visualTemplate!, anchor, false);
         if (!visualInstance)
         {
@@ -616,6 +645,14 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
         var initialRotation = anchor.rotation;
         visualInstance.transform.SetParent(null, true);
         visualAnimator = visualInstance.GetComponent<Animator>();
+        // joint1 is the base at the nozzle; joint2..joint6 are nested children toward the tip.
+        lassoJoints = visualInstance!.GetComponentsInChildren<Transform>(true)
+            .Where(child => child && child.name.StartsWith("joint"))
+            .OrderBy(child => child.name, StringComparer.Ordinal)
+            .ToArray();
+        lassoWritten = new Quaternion[lassoJoints.Length];
+        lassoBase = new Quaternion[lassoJoints.Length];
+        swayInitialized = false;
         visualInstance.transform.SetPositionAndRotation(initialPosition, initialRotation);
         if (hasRemotePose)
         {
@@ -637,7 +674,12 @@ internal sealed class RemoteVacuumSuctionFX : MonoBehaviour
     private bool StopSuction(out string result)
     {
         lifecycle.SetDesired(false);
+        RestoreLasso();
         swayInitialized = false;
+        lassoTipVelocity = Vector3.zero;
+#if LYCOREIA_TEST
+        NozzleGap = AxisError = -1;
+#endif
         foliage.Reset();
         if (!visualInstance)
         {

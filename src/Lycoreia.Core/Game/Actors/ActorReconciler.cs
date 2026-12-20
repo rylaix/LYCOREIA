@@ -25,7 +25,7 @@ namespace Lycoreia.Game
         static readonly OrphanClock Orphans = new OrphanClock();
         static readonly RateLimitedLog Rl = new RateLimitedLog(null, 15_000);
         static bool _seedPending; static long _guestBlockStart = -1;
-        double _nextSweep; long _censusSlot; bool _wasActive;
+        double _nextSweep; long _censusSlot; bool _wasActive; CensusReport _pendingCensus;
         static readonly OrphanClock MissingClock = new OrphanClock(); static readonly Dictionary<long, double> _recreatedAt = new Dictionary<long, double>();
 
         public static void Install(Session s)
@@ -40,13 +40,15 @@ namespace Lycoreia.Game
         {
             if (GameState.Loading) return;
             var a = Mod.Actors; bool active = a != null && Mod.IsNetworkActive && GameState.Ready;
-            if (!active) { if (_wasActive) Orphans.Clear(); _wasActive = false; return; }
+            if (!active) { if (_wasActive) Orphans.Clear(); _wasActive = false; _pendingCensus = null; return; }
             _wasActive = true;
+            // the census lines are written one frame after the sweep that built them, so the two costs never share a frame (2026-12-18)
+            if (_pendingCensus != null) { var r = _pendingCensus; _pendingCensus = null; WriteCensus(a, r); return; }
             double now = Time.unscaledTimeAsDouble;
             if (a.IsHost && _seedPending) { _seedPending = false; Seed(a, now); _nextSweep = now + SweepEvery; }
             // the census runs on wall-clock 10 s marks so both seats' dumps describe the same moment (offline diff)
             long slot = DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond / (long)CensusEvery; bool census = slot != _censusSlot;
-            if (now >= _nextSweep || census) { _nextSweep = now + SweepEvery; if (census) _censusSlot = slot; Sweep(a, now, census); }
+            if (now >= _nextSweep || census) { _nextSweep = now + SweepEvery; if (census) _censusSlot = slot; _pendingCensus = Sweep(a, now, census); }
         }
 
         // ------------------------------------------------------------------ host load rule
@@ -67,12 +69,33 @@ namespace Lycoreia.Game
         }
 
         /// <summary>Every actor model of the scene (no gadgets, no drones: those are separate model classes).</summary>
-        static List<ActorModel> ActorModels()
+        static List<ActorModel> ActorModels() => ActorModels(default, out _);
+
+        /// <summary>The same walk, also giving the highest id inside <paramref name="block"/> over every identifiable (gadgets and drones
+        /// included) for the allocator repair, so a sweep walks the game's table once instead of twice (2026-12-18).</summary>
+        static List<ActorModel> ActorModels((long start, long end) block, out long highest)
         {
-            var list = new List<ActorModel>(); var m = GameState.Model; if (m == null) return list;
-            try { foreach (var kv in m.identifiables) { var am = kv.Value?.TryCast<ActorModel>(); if (am != null) list.Add(am); } }
+            var list = new List<ActorModel>(); highest = block.start - 1; var m = GameState.Model; if (m == null) return list;
+            try
+            {
+                foreach (var kv in m.identifiables)
+                {
+                    long id = kv.Key.Value; if (id > highest && ActorIdBlock.Contains(block, id)) highest = id;
+                    var am = kv.Value?.TryCast<ActorModel>(); if (am != null) list.Add(am);
+                }
+            }
             catch (Exception e) { Rl.Warn("enum", "actor model scan failed: " + e.Message); }
             return list;
+        }
+
+        /// <summary>Player flag and name per identifiable type asset: both are native calls and the name a string copy, once per actor per
+        /// sweep before (2026-12-18). The entry holds the wrapper, so the asset pointer stays unique while cached.</summary>
+        static readonly Dictionary<IntPtr, (IdentifiableType type, bool player, string name)> _typeInfo = new Dictionary<IntPtr, (IdentifiableType, bool, string)>();
+        static (IdentifiableType type, bool player, string name) TypeInfo(IdentifiableType t)
+        {
+            if (_typeInfo.TryGetValue(t.Pointer, out var c)) return c;
+            if (_typeInfo.Count > 4096) _typeInfo.Clear();
+            return _typeInfo[t.Pointer] = (t, t.IsPlayer, t.name);
         }
 
         /// <summary>The table entry for a game model; <paramref name="skip"/> for the player and types the registry does not know.</summary>
@@ -104,7 +127,10 @@ namespace Lycoreia.Game
         }
 
         /// <summary>Moves the local allocator back into this peer's block when anything (a save load, a replica id claim) moved it out.</summary>
-        public static void RepairAllocator(ActorSync a)
+        public static void RepairAllocator(ActorSync a) => RepairAllocator(a, null);
+
+        /// <param name="highestInBlock">the highest used id of this peer's block when the caller already walked the game's table</param>
+        static void RepairAllocator(ActorSync a, long? highestInBlock)
         {
             try
             {
@@ -112,7 +138,8 @@ namespace Lycoreia.Game
                 if (a.IsGuest && _guestBlockStart < 0) return;                                            // block not assigned yet
                 var block = ActorIdBlock.For(a.LocalId, a.IsHost);
                 long next = prov._nextActorId, highest = block.start - 1;
-                var m = GameState.Model; if (m != null) foreach (var kv in m.identifiables) { long id = kv.Key.Value; if (ActorIdBlock.Contains(block, id) && id > highest) highest = id; }
+                if (highestInBlock.HasValue) highest = Math.Max(highest, highestInBlock.Value);
+                else { var m = GameState.Model; if (m != null) foreach (var kv in m.identifiables) { long id = kv.Key.Value; if (ActorIdBlock.Contains(block, id) && id > highest) highest = id; } }
                 if (a.IsGuest && ActorIdBlock.Contains(block, _guestBlockStart) && _guestBlockStart - 1 > highest) highest = _guestBlockStart - 1;   // host-assigned floor (past tombstoned ids)
                 long fixedNext = ActorIdBlock.Repair(next, block, highest);
                 if (fixedNext != next)
@@ -146,18 +173,24 @@ namespace Lycoreia.Game
         static readonly List<LocalActorFact> _facts = new List<LocalActorFact>();
         static readonly Dictionary<long, ActorModel> _byId = new Dictionary<long, ActorModel>();
 
-        static void Sweep(ActorSync a, double now, bool census)
+        /// <summary>Returns the report when this pass is a census pass (written on the next frame), otherwise null.</summary>
+        static CensusReport Sweep(ActorSync a, double now, bool census)
         {
             if (a.IsHost) EnsureHostTypes();
-            RepairAllocator(a);
             _facts.Clear(); _byId.Clear();
-            foreach (var im in ActorModels())
+            var models = ActorModels(string.IsNullOrEmpty(a.LocalId) ? (0L, 0L) : ActorIdBlock.For(a.LocalId, a.IsHost), out long highest);
+            RepairAllocator(a, highest);
+            foreach (var im in models)
             {
                 try
                 {
-                    var t = im.ident; if (t == null || t.IsPlayer) continue;
-                    long id = im.actorId.Value; var go = im.GetGameObject(); var f = new LocalActorFact { Id = id, TypeId = ActorTypes.IdOf(t), Live = go != null, TypeName = t.name };
-                    if (go != null) { f.Position = GameActorWorld.W(go.transform.position); var body = go.GetComponent<Rigidbody>(); f.HasBody = body != null; f.Kinematic = body != null && body.isKinematic; f.Hibernating = BodyMode.IsHibernating(go); f.NativeHold = f.Kinematic && BodyMode.NativeHold(go); }
+                    var t = im.ident; if (t == null) continue; var info = TypeInfo(t); if (info.player) continue;
+                    long id = im.actorId.Value; var go = im.GetGameObject(); var f = new LocalActorFact { Id = id, TypeId = ActorTypes.IdOf(t), Live = go != null, TypeName = info.name };
+                    if (go != null)
+                    {
+                        f.Position = GameActorWorld.W(go.transform.position); var parts = ActorParts.Of(go); var body = parts.Body;
+                        f.HasBody = body != null; f.Kinematic = f.HasBody && body.isKinematic; f.Hibernating = BodyMode.IsHibernating(go); f.NativeHold = f.Kinematic && BodyMode.NativeHold(go);
+                    }
                     else f.Position = GameActorWorld.W(im.lastPosition);
                     _facts.Add(f); _byId[id] = im;
                 }
@@ -168,7 +201,7 @@ namespace Lycoreia.Game
             HandleMissing(a, report, now);
             FixReplicaBodies(a, report);
             FixFrozenOwned(a, report, now);
-            if (census) WriteCensus(a, report);
+            return census ? report : null;
         }
 
         static void HandleOrphans(ActorSync a, CensusReport r, double now)
@@ -250,7 +283,7 @@ namespace Lycoreia.Game
                 {
                     if (ActorRuntime.Motion.IsPredicted(id) || !a.Table.TryGet(id, out var e) || e.Owner != a.LocalId) continue;
                     var go = GameActorWorld.ObjectOf(id); if (go == null || BodyMode.IsHibernating(go) || BodyMode.NativeHold(go)) continue;
-                    var body = go.GetComponent<Rigidbody>(); if (body == null || !body.isKinematic) continue;
+                    var body = ActorParts.Of(go).Body; if (body == null || !body.isKinematic) continue;
                     BodyMode.Set(go, body, false);
                     Mod.Diagnostics?.Record("actors", "frozen-owned-fixed", $"id={id}; type={e.TypeId}; name={go.name}; before=kinematic; after={(body.isKinematic ? "kinematic" : "dynamic")}; pos={GameActorWorld.W(go.transform.position)}");
                 }

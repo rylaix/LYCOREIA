@@ -186,6 +186,20 @@ namespace Lycoreia.Net.Messages
         public SlimeBehaviorKind Kind; public long ActorId, TargetId, Rev; public bool Active, ForceClear; public int Size; public Vec3 FloatDir;
         public void Describe(Codec c) { c.EnumByte(ref Kind); c.Var(ref ActorId); c.Var(ref TargetId); c.Var(ref Rev); c.Bool(ref Active); c.Bool(ref ForceClear); c.Var(ref Size); c.V3(ref FloatDir); }
     }
+    /// <summary>One slime's current subbehaviour on its owner: Index into the plexer's subbehaviour list (255 = none), TypeHash of its
+    /// class name (checked by the receiver), Seq counted per actor by the owner.</summary>
+    public struct SlimeBehaviourState : IWire
+    {
+        public long ActorId; public ushort Seq; public byte Index; public uint TypeHash;
+        public void Describe(Codec c) { c.Var(ref ActorId); c.U16(ref Seq); c.U8(ref Index); c.U32(ref TypeHash); }
+    }
+    /// <summary>Owner -> host -> others: subbehaviour changes (reliable) and the slow refresh of unchanged ones (sent unreliable).</summary>
+    [Msg(70, Direction.Both, Delivery.Reliable, Lane.ActorUpdate)]
+    public sealed class SlimeBehaviourStates : Msg
+    {
+        public List<SlimeBehaviourState> States = new List<SlimeBehaviourState>();
+        public override void Describe(Codec c) { c.List(ref States, Items.Of<SlimeBehaviourState>(), 8); }
+    }
     [Msg(64, Direction.HostToGuest, Delivery.ReliableOrdered, Lane.Snapshot)]
     public sealed class InitialSlimeBehavior : Msg
     {

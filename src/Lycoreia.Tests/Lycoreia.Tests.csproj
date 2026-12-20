@@ -7,8 +7,11 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <NoWarn>CS0649;CS0169;CS8981;NU1701</NoWarn>
     <RollForward>Major</RollForward>
+    <DefineConstants>$(DefineConstants);LYCOREIA_TEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Only the test flavour of Core supplies the camera scenarios. -->
+    <Compile Include="../Lycoreia.Core/Domain/Players/CameraSweep.cs" Condition="'$(Flavour)'!='test'" />
     <ProjectReference Include="../Lycoreia.Core/Lycoreia.Core.csproj" />
   </ItemGroup>
 </Project>

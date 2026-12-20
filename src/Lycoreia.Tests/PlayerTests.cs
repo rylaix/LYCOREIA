@@ -63,6 +63,18 @@ namespace Lycoreia.Tests
                 r.w.Net.Step(800); a.s.Node.SendToHost(new PlayerPing { PlayerId = a.s.LocalId, Position = new Vec3(500, 0, 0) }); r.w.Net.Step(200); T.Eq(2, b.world.Pings.Count, "over 400 m from the sender's last position");
                 a.s.Node.SendToHost(new PlayerPing { PlayerId = b.s.LocalId, Position = new Vec3(1, 0, 0) }); r.w.Net.Step(200); T.Eq(2, b.world.Pings.Count, "spoofed id");
             });
+            T.Test("players/jet thrust reaches host and peer only for the sender", () =>
+            {
+                var r = Rig(2); var a = r.g[0]; var b = r.g[1];
+                var host = new List<string>(); var guest = new List<string>();
+                r.ph.Thrust += host.Add; b.sync.Thrust += guest.Add;
+                a.s.Node.SendAuto(new JetThrust { PlayerId = a.s.LocalId });
+                r.w.Net.Step(200);
+                T.Eq(a.s.LocalId, host.Single()); T.Eq(a.s.LocalId, guest.Single());
+                a.s.Node.SendAuto(new JetThrust { PlayerId = b.s.LocalId });
+                r.w.Net.Step(200);
+                T.Eq(1, host.Count); T.Eq(1, guest.Count);
+            });
             T.Test("players/kick validation and reach", () =>
             {
                 var r = Rig(2); var a = r.g[0]; var b = r.g[1];

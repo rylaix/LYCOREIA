@@ -53,6 +53,7 @@ namespace Lycoreia.Players
     /// <summary>Player update, ping, kick, FX and palette relays with host-side validation.</summary>
     public sealed class PlayerSync
     {
+        public event Action<string> Thrust;
         readonly Session _s; readonly IPlayerWorld _w; readonly Func<double> _now;
         readonly Dictionary<string, Vec3> _lastPos = new Dictionary<string, Vec3>(); readonly Dictionary<string, double> _lastPing = new Dictionary<string, double>();
         public int RejectedPings, RejectedKicks;
@@ -64,6 +65,11 @@ namespace Lycoreia.Players
             n.On<PlayerUpdate>(Side.Guest, (c, m) => { if (m.PlayerId == s.LocalId || !_w.HasAvatar(m.PlayerId)) return; _w.ShowUpdate(m); });
             n.On<PlayerPing>(Side.Host, HostPing); n.On<PlayerPing>(Side.Guest, (c, m) => { if (m.PlayerId != s.LocalId) _w.ShowPing(m); });
             n.On<PlayerKick>(Side.Host, HostKick); n.On<PlayerKick>(Side.Guest, (c, m) => { if (m.KickerId == s.LocalId || !PlayerRules.KickIsSane(m)) return; _w.ApplyKick(m); });
+            n.On<JetThrust>(Side.Both, (c, m) =>
+            {
+                if (m.PlayerId != s.LocalId) Thrust?.Invoke(m.PlayerId);
+                return c.OnHost ? Verdict.Relay : Verdict.Accept;
+            });
             n.On<PlayerFx>(Side.Both, (c, m) => { if (m.PlayerId != s.LocalId) _w.ShowFx(m); return c.OnHost ? Verdict.Relay : Verdict.Accept; });
             n.On<PlayerVacPalette>(Side.Both, (c, m) => c.OnHost ? Verdict.Relay : Verdict.Accept);
             n.On<GadgetGhost>(Side.Host, HostGadgetGhost);

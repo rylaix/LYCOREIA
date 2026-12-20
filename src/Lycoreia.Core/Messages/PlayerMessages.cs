@@ -20,6 +20,14 @@ namespace Lycoreia.Net.Messages
         }
     }
 
+    [Msg(415, Direction.Both, Delivery.Unreliable, Lane.Fx)]
+    public sealed class JetThrust : Msg, IPlayerScoped
+    {
+        public string PlayerId;
+        public string ScopedPlayerId => PlayerId;
+        public override void Describe(Codec c) => c.Str(ref PlayerId, 64);
+    }
+
     public enum PlayerFxKind { VacReject, VacHold, VacAccept, Shoot, ShootEmpty, WaterSplash, SlotChange, RunStart, RunEnd, ShootSound, Shockwave }
 
     [Msg(21, Direction.Both, Delivery.Unreliable, Lane.Fx)]

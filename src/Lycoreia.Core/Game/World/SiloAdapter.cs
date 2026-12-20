@@ -21,6 +21,7 @@ namespace Lycoreia.Game.World
         readonly Session _s;
         readonly Dictionary<string, List<SiloSlot>> _sent = new Dictionary<string, List<SiloSlot>>();      // host: last broadcast per storage
         readonly Dictionary<string, List<SiloSlot>> _baseline = new Dictionary<string, List<SiloSlot>>();  // guest: last host state applied
+        readonly Dictionary<string, SiloState> _pending = new Dictionary<string, SiloState>();              // guest: host state for storage that does not exist here yet
         double _next;
 
         public static void Install(Session s, Lycoreia.Snapshot.SnapshotHost snap) { if (Instance == null) Instance = new SiloAdapter(s, snap); }
@@ -30,6 +31,7 @@ namespace Lycoreia.Game.World
             _s = s;
             s.Node.On<SiloState>(Side.Guest, (c, m) => OnState(m));
             s.Node.On<SiloDelta>(Side.Host, (c, m) => OnDelta(c, m));
+            s.Node.On<PlortCollectorStartRequest>(Side.Host, (c, m) => StartCollection(c, m));
             snap.Register(Lycoreia.Snapshot.SnapStep.LandPlots, ctx =>
             {
                 int n = 0; foreach (var (plot, set, am) in Storages()) { ctx.Send(Make(plot, set, Read(am))); n++; }
@@ -37,7 +39,7 @@ namespace Lycoreia.Game.World
             });
             s.ServerStarted += Clear; s.ServerStopped += Clear; s.ClientJoined += Clear; s.ClientDisconnected += _ => Clear();
         }
-        void Clear() { _sent.Clear(); _baseline.Clear(); }
+        void Clear() { _sent.Clear(); _baseline.Clear(); _pending.Clear(); }
 
         // ---------------------------------------------------------------- game model
         static IEnumerable<(string plot, string set, AmmoModel am)> Storages()
@@ -84,7 +86,7 @@ namespace Lycoreia.Game.World
         {
             if (!Mod.IsNetworkActive || !GameState.Ready || GameState.Loading || now < _next) return;
             _next = now + (_s.IsHost ? HostEvery : GuestEvery);
-            if (_s.IsHost) HostBroadcastChanges(); else if (Mod.Guest != null && Mod.Guest.Applied) GuestSendChanges(null);
+            if (_s.IsHost) HostBroadcastChanges(); else if (Mod.Guest != null && Mod.Guest.Applied) { RetryPending(); GuestSendChanges(null); }
         }
 
         void HostBroadcastChanges()
@@ -119,12 +121,24 @@ namespace Lycoreia.Game.World
             try
             {
                 var key = SiloLedger.Key(m.Plot, m.Set); var am = Find(m.Plot, m.Set);
-                if (am == null) { Rl.Warn("silo-missing:" + key, $"plot storage {key} from the host does not exist here"); return; }
+                if (am == null) { _pending[key] = m; Rl.Warn("silo-missing:" + key, $"plot storage {key} from the host does not exist here yet: applied when the plot loads"); return; }
+                _pending.Remove(key);
                 if (_baseline.ContainsKey(key)) GuestSendChanges(key);                            // never lose a local change made since the last state
                 var want = FromWire(m); using (Applying.Enter()) Write(am, want);
                 _baseline[key] = Read(am);
             }
             catch (Exception e) { Rl.Warn("silo-state", "plot storage apply failed: " + e.Message); }
+        }
+
+        /// <summary>Storage the game creates when the plot loads (LandPlotModel.GetAmmoSet) gets the host state then.</summary>
+        void RetryPending()
+        {
+            if (_pending.Count == 0) return;
+            foreach (var key in _pending.Keys.ToList())
+            {
+                var m = _pending[key]; if (Find(m.Plot, m.Set) == null) continue;
+                OnState(m); Log.Info($"plot storage {key}: host state applied after the plot loaded");
+            }
         }
 
         Verdict OnDelta(Ctx c, SiloDelta m)
@@ -141,6 +155,23 @@ namespace Lycoreia.Game.World
                 Mod.Diagnostics?.Record("world", "silo-delta-applied", $"plot={m.Plot}; set={m.Set}; slot={m.Slot}; type={m.Type}; delta={m.Delta}; from={c.SenderId}; before={before}; after={cur[m.Slot]}");
             }
             catch (Exception e) { Rl.Warn("silo-delta", "plot storage change failed: " + e.Message); }
+            return Verdict.Accept;
+        }
+
+        Verdict StartCollection(Ctx context, PlortCollectorStartRequest message)
+        {
+            if (!Lycoreia.Domain.HostAuthority.Require(context) || string.IsNullOrWhiteSpace(message?.PlotId)) return Verdict.Reject;
+            var plots = GameState.LandPlots;
+            if (plots == null || !plots.TryGetValue(message.PlotId, out var model) || model == null ||
+                model.typeId != LandPlot.Id.CORRAL || !model.HasUpgrade(LandPlot.Upgrade.PLORT_COLLECTOR)) return Verdict.Reject;
+            var collector = model.gameObj != null ? model.gameObj.GetComponentInChildren<PlortCollector>(true) : null;
+            if (collector == null)
+            {
+                Mod.Diagnostics?.Record("world", "collector-request-deferred", $"plot={message.PlotId}; from={context.SenderId}; reason=not-loaded");
+                return Verdict.Reject;
+            }
+            using (Applying.Enter()) collector.StartCollection();
+            Mod.Diagnostics?.Record("world", "collector-request-applied", $"plot={message.PlotId}; from={context.SenderId}");
             return Verdict.Accept;
         }
     }
@@ -164,7 +195,23 @@ namespace Lycoreia.Game.World
         static Exception Finalizer(Exception __exception, bool __state) { if (__state && SlimeFoodAuthorityHook.HostConsumeDepth > 0) SlimeFoodAuthorityHook.HostConsumeDepth--; return __exception; }
     }
     [HarmonyPatch(typeof(PlortCollector), nameof(PlortCollector.StartCollection))]
-    static class PlortCollectorStartHostOnly { static bool Prefix() => StorageAuthority.HostOnly; }
+    static class PlortCollectorStartHostOnly
+    {
+        static bool Prefix(PlortCollector __instance)
+        {
+            if (StorageAuthority.HostOnly) return true;
+            try
+            {
+                if (!Mod.IsGuest || __instance == null) return false;
+                var plotId = GardenAdapter.PlotIdOf(__instance);
+                if (string.IsNullOrWhiteSpace(plotId)) return false;
+                Mod.Node.SendToHost(new PlortCollectorStartRequest { PlotId = plotId });
+                Mod.Diagnostics?.Record("world", "collector-request-sent", $"plot={plotId}");
+            }
+            catch (Exception e) { Log.Warn("plort collector request failed: " + e.Message); }
+            return false;
+        }
+    }
     [HarmonyPatch(typeof(PlortCollector), nameof(PlortCollector.FastForward))]
     static class PlortCollectorFastForwardHostOnly { static bool Prefix() => StorageAuthority.HostOnly; }
 

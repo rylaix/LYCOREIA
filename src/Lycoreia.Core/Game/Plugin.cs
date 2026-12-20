@@ -174,6 +174,24 @@ namespace Lycoreia.Game
                 Coop.CoopRuntime.Install(Mod.Session); Pumps.Add(new Coop.CoopRuntime());                                     // 2.1 co-op board
                 Hooks.SlimeRadiance.Install();                                                                                  // radiant slimes on every seat
                 Hooks.RingtailStatues.Install(Mod.Session);                                                                    // owner-only Ringtail stone form
+                Hooks.SlimeBehaviourSync.Install(Mod.Session); Pumps.Add(new Hooks.SlimeBehaviourSync.SyncPump());                 // replicas follow the owner's slime behaviour
+                // 2.2 actors
+                Hooks.TarrGrowthSync.Install(Mod.Session);                                                                      // Labyrinth Tarr growth: host simulates, guests follow
+                Hooks.FeralSync.Install(Mod.Session);                                                                           // feral flag: owner decides, replicas show it
+                // 2.2 events
+                Hooks.StormSync.Install(Mod.Session); Pumps.Add(new Hooks.StormSync.SyncPump());                                   // lightning and tornadoes come from the host
+                Hooks.RadiantDirectorSync.Install(Mod.Session); Pumps.Add(new Hooks.RadiantDirectorSync.SyncPump());               // radiant model belongs to the host
+                Hooks.CaretakerSync.Install(Mod.Session); Pumps.Add(new Hooks.CaretakerSync.SyncPump());                           // caretaker spawner and pose from the host
+                Hooks.PhaseSiteSync.Install(Mod.Session); Pumps.Add(new Hooks.PhaseSiteSync.SyncPump());                           // phase objects move where the host says
+                Hooks.AuroraSync.Install(Mod.Session); Pumps.Add(new Hooks.AuroraSync.SyncPump());                                 // aurora windows from the host
+                Hooks.AreaStateSync.Install(Mod.Session); Pumps.Add(new Hooks.AreaStateSync.SyncPump());                           // area presence shared through the host
+                // 2.2 gadgets
+                World.Gadgets22.Install(Mod.Session); Pumps.Add(new World.Gadgets22.Pump());                                        // gadget contents, decorizer, snare, timers, stacks
+                // 2.2 progression
+                Hooks.GameSettingsSync.Install(Mod.Session); Pumps.Add(new Hooks.GameSettingsSync.SyncPump());                         // host tarr / feral / damage on every seat
+                Hooks.RewardsKioskSync.Install(Mod.Session); Pumps.Add(new Hooks.RewardsKioskSync.SyncPump());                         // rewards kiosk progress, host-only grants
+                Hooks.SecretStyleSync.Install(Mod.Session); Pumps.Add(new Hooks.SecretStyleSync.SyncPump());                           // secret slime styles
+                Hooks.RanchPaletteSync.Install(Mod.Session); Pumps.Add(new Hooks.RanchPaletteSync.SyncPump());                         // ranch palettes
                 Mod.Guest.Applier = new GameSnapshotApplier(Mod.Actors);
                 Pumps.Add(new ArbiterPump()); Pumps.Add(new ActorRuntime()); Pumps.Add(new ActorReconciler());
                 World.WorldRuntime.Init(Mod.Session, Mod.Snapshots); Pumps.Add(new World.WorldRuntime.Pump());

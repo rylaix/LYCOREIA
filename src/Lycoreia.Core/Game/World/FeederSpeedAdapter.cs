@@ -67,6 +67,24 @@ namespace Lycoreia.Game.World
             Speeds.Publish(id, (int)speed);
             Log.Info($"plot {id}: local feeder speed {speed}: {(Mod.IsHost ? "published" : "sent to the host")}");
         }
+
+        /// <summary>StepFeederSpeed changes the model and icon directly, without calling SetFeederSpeed.</summary>
+        public void OnLocalStep(SlimeFeeder feeder)
+        {
+            if (Applying.Active || feeder == null || !Mod.IsNetworkActive) return;
+            var id = GardenAdapter.PlotIdOf(feeder); var model = id != null ? Plot(id) : null;
+            if (model != null) OnLocalSpeed(feeder, model.feederCycleSpeed);
+        }
+    }
+
+    [HarmonyPatch(typeof(SlimeFeeder), nameof(SlimeFeeder.StepFeederSpeed))]
+    static class FeederSpeedStepHook
+    {
+        static void Postfix(SlimeFeeder __instance)
+        {
+            try { if (WH.On) FeederSpeedAdapter.Instance?.OnLocalStep(__instance); }
+            catch (Exception e) { HookGuard.Fail("SlimeFeeder.StepFeederSpeed", e); }
+        }
     }
 
     [HarmonyPatch(typeof(SlimeFeeder), nameof(SlimeFeeder.SetFeederSpeed))]

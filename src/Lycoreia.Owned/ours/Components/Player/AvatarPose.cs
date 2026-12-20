@@ -57,8 +57,10 @@ internal static class AvatarPose
     public static float GripBelowAxis = 0.12f;
     // Left fingers: curl per joint around the vac grip (degrees); signs pick the curl direction.
     public static float FingerGripCurl = 85f;
-    /// <summary>Left fore-grip under the vac front: share of FingerGripCurl for the wrapping fingers and for the index.</summary>
-    public static float ForeGripCurlShare = 0.75f, ForeGripIndexShare = 0.4f;
+    // Curl all four fingers around the front sleeve. The thumb opposes the index behind it.
+    public static float ForeGripCurlShare = .97f, ForeGripIndexShare = .95f;
+    public static float ForeGripRingShare = .85f, ForeGripLittleShare = .62f;
+    public static float ForeGripThumbShare = .92f;
     public static float FingerCurlSign = 1f;
     public static float ThumbCurlSign = 1f;
     // Fraction of the wrist-to-knuckles vector that puts the palm centre (not the wrist) on the grip.

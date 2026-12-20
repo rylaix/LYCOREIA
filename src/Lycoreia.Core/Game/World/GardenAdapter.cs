@@ -38,7 +38,7 @@ namespace Lycoreia.Game.World
             PlotTypes = new LatchedSystem<NewLandPlot>(s, new PlotTypeModel(), m => (m.PlotId, m.Type), (k, v) => new NewLandPlot { PlotId = k, Type = (int)v }, null, (k, v) => !string.IsNullOrWhiteSpace(k) && v >= 0 && v < 64);
             Upgrades = new LatchedSystem<LandPlotUpgrade>(s, new PlotUpgradeModel(), m => (UpgradeKey(m.PlotId, m.Upgrade), 1), (k, v) => { var (p, u) = SplitUpgrade(k); return new LandPlotUpgrade { PlotId = p, Upgrade = u }; }, Math.Max,
                 (k, v) => v > 0 && SplitUpgrade(k).plot.Length > 0 && SplitUpgrade(k).upgrade > 0);
-            Leases = new KeyLeases(s, snap);
+            Leases = new KeyLeases(s, snap) { OnOwnerChanged = (k, o) => GardenLog("garden-lease", k, string.IsNullOrEmpty(o) ? "released" : $"grown by {o}{(o == Mod.LocalId ? " (this seat)" : "")}") };
             Gardens = new GardenSync(s) { Leases = Leases, OnCrop = OnCropState, OnTimer = ApplyTimer };
             snap.Register(Lycoreia.Snapshot.SnapStep.LandPlots, ctx => ctx.Send(BuildSnapshot()));
             s.Node.On<InitialLandPlots>(Side.Guest, (c, m) => ApplySnapshot(m));
@@ -90,7 +90,7 @@ namespace Lycoreia.Game.World
                     using (Applying.Enter())
                     {
                         if (plot != null && loc != null) { var prefab = GameContext.Instance?.LookupDirector?.GetPlotPrefab(type); if (prefab == null) { PlotLog(key, $"type {type}: no prefab"); return false; } loc.Replace(plot, prefab); PlotLog(key, $"type {type} applied (rebuilt)"); }
-                        else { m.typeId = type; m.upgrades?.Clear(); m.resourceGrowerDefinition = null; PlotLog(key, $"type {type} applied to the model (area not loaded)"); }   // the location binds the type when the area loads
+                        else { m.Clear(); m.typeId = type; PlotLog(key, $"type {type} applied to the model (area not loaded)"); }   // like the game's own replace (a fresh model): storage of the old type must not survive, its slot count differs. The location binds the type when the area loads
                     }
                     Instance?.Upgrades.Forget(k => k.StartsWith(key + "|", StringComparison.Ordinal));
                     if (fromSnapshot) Instance?.MarkReplaced(key);

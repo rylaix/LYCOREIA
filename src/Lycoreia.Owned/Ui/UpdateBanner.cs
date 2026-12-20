@@ -15,6 +15,7 @@ internal static class UpdateBanner
     internal static void Tick()
     {
         Lycoreia.Game.UpdateChecker.InGameToast ??= (title, body) => NativeToast.Show(title, body, null, UiCue.Notify);   // in game the same notice is a toast (no chat line)
+        Lycoreia.Game.Notices.Toast ??= (title, body) => NativeToast.Show(title, body, null, UiCue.Notify);
 
         var update = Lycoreia.Mod.Update;
         bool want = update != null && (update.Kind == UpdateKind.UpdateAvailable || update.Kind == UpdateKind.AheadOfPublic)

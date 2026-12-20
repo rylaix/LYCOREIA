@@ -124,6 +124,26 @@ namespace Lycoreia.Tests
                 guests[0].Node.SendToHost(new GordoFeed { Id = "favorite", RequestId = "food2", FoodActorId = 911, FoodType = 518, NewFoodCount = 3, RequiredFoodCount = 3, GordoType = 9 }); w.Net.Step(300);
                 T.True(h.Gordos["favorite"].Popped); T.True(g.Gordos["favorite"].Popped); T.Eq(3, g.Gordos["favorite"].Eaten); T.Eq(1, paid);
             });
+            T.Test("components/recovery: opened pods minus owned and upgrade use; gadget components and surpluses stay as they are", () =>
+            {
+                var opened = new Dictionary<string, int> { ["heart"] = 3, ["power"] = 2, ["gadget"] = 4, ["gift"] = 1 };
+                var owned = new Dictionary<string, int> { ["power"] = 1, ["gift"] = 2 }; var used = new Dictionary<string, int> { ["heart"] = 1 };
+                Dictionary<string, int> Run() => ComponentRecoveryRules.Missing(opened, id => owned.GetValueOrDefault(id), id => used.GetValueOrDefault(id), id => id == "gadget");
+                var m = Run();
+                T.Eq(2, m["heart"]); T.Eq(1, m["power"]); T.False(m.ContainsKey("gadget"), "gadget use can't be counted"); T.False(m.ContainsKey("gift"), "more than the pods paid");
+                owned["heart"] = 2; owned["power"] = 2; T.Eq(0, Run().Count, "a second pass gives nothing");
+                opened["heart"] = 2; T.Eq(0, Run().Count, "fewer loaded pods never take anything back");
+            });
+            T.Test("gordos/shared discovery survives snapshots and clears on pop", () =>
+            {
+                var (w, host, guests) = Rig(1); var h = new GordoSync(host); var g = new GordoSync(guests[0]);
+                int updates = 0; h.OnState = (id, state) => { if (id == "map-gordo" && state.Seen) updates++; };
+                T.True(h.MarkSeen("map-gordo", 20, 7)); T.True(h.Gordos["map-gordo"].Seen); T.Eq(1, updates);
+                h.Seed("map-gordo", 20, 7, 0, false, false);
+                T.True(h.Gordos["map-gordo"].Seen, "an older snapshot cannot hide a shared discovery");
+                h.HostLocal("map-gordo", 20, 20, 7, true); w.Net.Step(250);
+                T.True(h.Gordos["map-gordo"].Popped); T.False(h.Gordos["map-gordo"].Seen);
+            });
             T.Test("gordos/feeds count once, target 0 adopted, burst pays once", () =>
             {
                 var (w, h, g) = Rig(2); var gh = new GordoSync(h); var g0 = new GordoSync(g[0]); var g1 = new GordoSync(g[1]); int payouts = 0; gh.OnPayout = _ => payouts++;

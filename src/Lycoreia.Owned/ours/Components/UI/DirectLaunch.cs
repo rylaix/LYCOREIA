@@ -74,16 +74,23 @@ internal static class DirectLaunch
         {
             var director = GameContext.Instance ? GameContext.Instance.AutoSaveDirector : null;
             if (director == null)
+            {
+                OwnedLog.LogDiagnostic("menu", "host-save-list-empty", "director=null", "host-save-list-empty", 60_000);
                 return result;
+            }
 
             var games = director.AvailableGamesByGameName();
+            var summaryCount = 0;
+            var validSummaryCount = 0;
             foreach (var pair in games)
             {
                 Summary? latest = null;
                 foreach (var summary in pair.Value)
                 {
+                    summaryCount++;
                     if (summary == null || summary.IsInvalid)
                         continue;
+                    validSummaryCount++;
                     if (latest == null || summary.SaveNumber > latest.SaveNumber)
                         latest = summary;
                 }
@@ -100,6 +107,16 @@ internal static class DirectLaunch
                     Ticks = latest.SaveTimestamp.ToUnixTimeMilliseconds(),
                     Summary = latest
                 });
+            }
+
+            if (result.Count == 0)
+            {
+                var provider = director._storageProvider;
+                var providerName = provider != null ? provider.GetType().Name : "null";
+                var initialized = provider != null && provider.IsInitialized();
+                OwnedLog.LogDiagnostic("menu", "host-save-list-empty",
+                    $"provider={providerName}; initialized={initialized}; groups={games.Count}; summaries={summaryCount}; valid={validSummaryCount}",
+                    "host-save-list-empty", 60_000);
             }
         }
         catch (Exception ex)

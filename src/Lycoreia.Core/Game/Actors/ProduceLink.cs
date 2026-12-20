@@ -84,6 +84,34 @@ namespace Lycoreia.Game
             }
             catch (Exception e) { Rl.Warn("produce-stage", "produce stage sync failed: " + e.Message); }
         }
+        static readonly Dictionary<long, double> _blockedNoted = new Dictionary<long, double>();
+        /// <summary>
+        /// Diagnostics only (hundreds of "no free local joint" at ranch gardens, the occupant unknown): what sits on the nearest
+        /// joint, who owns it, and who grows that garden.
+        /// </summary>
+        static void NoteBlockedJoint(Vector3 pos, long id)
+        {
+            var d = Mod.Diagnostics; if (d == null) return;
+            double now = Time.unscaledTimeAsDouble; if (_blockedNoted.TryGetValue(id, out var at) && now - at < 30) return;
+            if (_blockedNoted.Count > 4096) _blockedNoted.Clear(); _blockedNoted[id] = now;
+            SpawnResource near = null; Joint joint = null; float bestD = float.MaxValue;
+            foreach (var sr in Spawners())
+            {
+                if (sr == null || Vector3.Distance(sr.transform.position, pos) > SpawnerSearch) continue;
+                var j = sr.NearestJoint(pos, JointSearch); if (j == null) continue;
+                float dist = Vector3.Distance(j.transform.position, pos); if (dist < bestD) { bestD = dist; joint = j; near = sr; }
+            }
+            string plot = near != null ? World.GardenAdapter.PlotIdOf(near) : null;
+            string lease = plot != null && World.GardenAdapter.Instance != null ? World.GardenAdapter.Instance.Leases.OwnerOf(plot) : "";
+            string occupant = "none";
+            var body = joint != null ? joint.connectedBody : null;
+            if (body != null)
+            {
+                var l = ActorLink.Of(body.gameObject); var rc = body.GetComponent<ResourceCycle>();
+                occupant = l ? $"id={l.Id}; owner={l.Entry?.Owner ?? "?"}; state={(rc != null ? rc.GetState().ToString() : "?")}" : $"unlinked {body.gameObject.name}";
+            }
+            d.Record("actors", "produce-joint-blocked", $"id={id}; at={pos}; spawner={(near != null ? "yes" : "none")}; plot={plot ?? "-"}; lease={lease}; joint-dist={(joint != null ? bestD.ToString("0.00") : "-")}; occupant {occupant}");
+        }
         static int Rank(ResourceCycle.State s) => s switch { ResourceCycle.State.UNRIPE => 0, ResourceCycle.State.RIPE => 1, ResourceCycle.State.EDIBLE => 2, _ => 3 };
 
         /// <summary>Replica side of the owner's attach state: hang it on the nearest free joint of the local plant, or let it go.</summary>
@@ -102,7 +130,7 @@ namespace Lycoreia.Game
                     var j = sr.NearestJoint(pos, JointSearch); if (j == null || j.connectedBody != null) continue;
                     float d = Vector3.Distance(j.transform.position, pos); if (d < bestD) { bestD = d; best = j; }
                 }
-                if (best == null) { Rl.Info("produce-nojoint", $"no free local joint for produce at {pos}"); return; }
+                if (best == null) { Rl.Info("produce-nojoint", $"no free local joint for produce at {pos}"); NoteBlockedJoint(pos, id); return; }
                 rc.Reattach(best);
                 Mod.Diagnostics?.Record("actors", "produce-reattached", $"id={id}; dist={bestD:0.00}; linkable={(bool)ActorLink.Of(go)}");
             }
@@ -145,7 +173,7 @@ namespace Lycoreia.Game.Hooks
     {
         static void Prefix(IdentifiableModel model) { if (model != null) Removed(model.actorId.Value, model.ident); }
 
-        internal static void Removed(long id, IdentifiableType ident)
+        internal static void Removed(long id, IdentifiableType ident, GameObject go = null)
         {
             try
             {
@@ -157,15 +185,31 @@ namespace Lycoreia.Game.Hooks
                     Mod.Diagnostics?.Record("actors", "model-removed-consume", $"id={id}; type={type}; authority=host-capture");
                     return;
                 }
-                if (e.Owner == Mod.LocalId && ActorRuntime.InSettleWindow(id))
+                bool waterKill = go != null && IsWaterKilledTarr(go);
+                // 2026-12-18: a sterilized Tarr dying in water on its owner is gameplay, never a load-time cleanup. Inside the settle window
+                // (5 s after every ownership grant) it used to be released instead of destroyed, the arbiter handed it to the other seat,
+                // whose dry copy lived on and came back here as a replica. Tarr hand-overs are frequent while it chases two players.
+                if (e.Owner == Mod.LocalId && ActorRuntime.InSettleWindow(id) && !waterKill)
                 {
                     Mod.Diagnostics?.Record("actors", "model-removed-guarded", $"id={id}; type={type}");     // released, not destroyed: the entry and the others' copies survive
                     Mod.Actors.SendUnload(id); ActorRuntime.Forget(id);
                 }
-                else if (e.Owner == Mod.LocalId) { Mod.Diagnostics?.Record("actors", "model-removed-published", $"id={id}; type={type}"); Mod.Actors.PublishDestroy(id); ActorRuntime.Forget(id); }
+                else if (e.Owner == Mod.LocalId) { Mod.Diagnostics?.Record("actors", "model-removed-published", $"id={id}; type={type}; water-kill={waterKill}"); Mod.Actors.PublishDestroy(id); ActorRuntime.Forget(id); }
+                else if (waterKill && Mod.Actors.RequestKill(id)) Mod.Diagnostics?.Record("actors", "model-removed-kill-requested", $"id={id}; type={type}; owner={e.Owner}");
                 else Mod.Diagnostics?.Record("actors", "model-removed-replica", $"id={id}; type={type}; owner={e.Owner}");
             }
             catch (Exception ex) { HookGuard.Fail("GameModel.DestroyIdentifiableModel", ex); }
+        }
+
+        /// <summary>
+        /// Water kills a Tarr through TarrSterilizeOnWater.AddLiquid: it sterilizes it and advances its DestroyActorAfterTime, which later
+        /// removes the model by GameObject and calls Destroyer.Destroy, never Destroyer.DestroyActor. On a seat that does not own the Tarr
+        /// the destroy hook never sees it, the replica comes back from the table and the owner's Tarr never got wet.
+        /// </summary>
+        static bool IsWaterKilledTarr(GameObject go)
+        {
+            if (!GameActorWorld.IsTarr(go)) return false;
+            var s = go.GetComponent<TarrSterilizeOnWater>(); return s != null && s.Sterilized;
         }
     }
 
@@ -175,6 +219,6 @@ namespace Lycoreia.Game.Hooks
     [HarmonyPatch(typeof(GameModel), nameof(GameModel.DestroyIdentifiableModel), new[] { typeof(GameObject) })]
     static class ModelRemovalByObjectHook
     {
-        static void Prefix(GameObject gameObj) { try { var ia = gameObj != null ? gameObj.GetComponent<IdentifiableActor>() : null; if (ia != null && ia._model != null) ModelRemovalHook.Removed(ia._model.actorId.Value, ia._model.ident); } catch { } }
+        static void Prefix(GameObject gameObj) { try { var ia = gameObj != null ? gameObj.GetComponent<IdentifiableActor>() : null; if (ia != null && ia._model != null) ModelRemovalHook.Removed(ia._model.actorId.Value, ia._model.ident, gameObj); } catch { } }
     }
 }

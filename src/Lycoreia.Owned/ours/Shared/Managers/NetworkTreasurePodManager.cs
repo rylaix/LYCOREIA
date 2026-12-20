@@ -105,13 +105,18 @@ internal static partial class NetworkTreasurePodManager
             knownPod = true;
             isOpen = model.state == Il2Cpp.TreasurePod.State.OPEN;
         }
+        else if (PendingStates.TryGetValue(id, out var pendingState) && pendingState == Il2Cpp.TreasurePod.State.OPEN)
+            isOpen = true;   // opened through a delegation before this host had a model for it
         var loaded = TryGetLoadedPod(id, out var pod);
         DiagLog.LogDiagnostic("pod", "request-received",
             $"pod={id}; known={knownPod}; open={isOpen}; loaded={loaded}; inProgress={HostOpenInProgress.Contains(id)}");
+        // 2026-12-18: the host only has a model for pods it has loaded at least once in this save (TreasurePod.Awake ->
+        // GameModel.RegisterPod). A guest exploring a zone the host never visited asked for a pod the host did not know and was
+        // rejected, so the pod stayed shut for the guest. An unknown pod is delegated like any other pod the host has not loaded.
         var action = TreasurePodOpenPolicy.DecideHostRequest(
             ModFacade.Server.IsRunning,
             authenticated,
-            knownPod,
+            id >= 0,
             isOpen,
             HostOpenInProgress.Contains(id),
             HostOpenUncertain.Contains(id),
@@ -351,6 +356,7 @@ internal static partial class NetworkTreasurePodManager
         }
 
         var rewards = CaptureConfiguredRewards(pod!);
+        var podKey = pod!._id is { Length: <= 64 } key ? key : string.Empty;
         clientGrantedActivation = id;
         // Called from a packet handler: the native payout (item spawns, components) must publish.
         var wasHandlingPacket = HandlingPacket;
@@ -367,14 +373,15 @@ internal static partial class NetworkTreasurePodManager
 
         DiagLog.LogDiagnostic("pod", "delegated-activated", $"pod={id}; blueprints={rewards.BlueprintReferenceIds.Count}");
 
-        ModFacade.Client.SendPacket(new TreasurePodPacket { ID = id, ClientActivated = true, Rewards = rewards });
+        ModFacade.Client.SendPacket(new TreasurePodPacket { ID = id, ClientActivated = true, Rewards = rewards, PodKey = podKey });
     }
 
     /// <summary>Host: a guest finished a delegated activation; commit and broadcast it.</summary>
     internal static bool HandleGuestActivationReport(
         int id,
         TreasurePodPacket.RewardSnapshot rewards,
-        Lycoreia.Net.Peer? clientEndpoint)
+        Lycoreia.Net.Peer? clientEndpoint,
+        string? podKey = null)
     {
         if (!ModFacade.Server.IsRunning || clientEndpoint == null ||
             !DelegatedHostOpens.TryGetValue(id, out var delegatedTo) || !delegatedTo.Equals(clientEndpoint))
@@ -385,9 +392,41 @@ internal static partial class NetworkTreasurePodManager
         var normalized = NormalizeRewardSnapshot(rewards);
         HostRewardsByPod[id] = normalized;
         ShowRewardPopups(id, normalized);
+        EnsureHostModel(id, podKey);
         ApplyState(id, Il2Cpp.TreasurePod.State.OPEN, normalized);
         PublishOpenStateIfNeeded(id);
         return false;
+    }
+
+    /// <summary>
+    /// Host: a pod opened by a guest in a zone this host has never loaded has no model here, and an in-memory pending state would
+    /// not reach the save. Create the model under the guest's save key (GameModel.RegisterPod reuses an existing model when the
+    /// pod loads later), so the open state is saved and later joins see it.
+    /// </summary>
+    private static void EnsureHostModel(int id, string? podKey)
+    {
+        if (!ModFacade.Server.IsRunning || TryGetModel(id, out var existing) && existing != null)
+            return;
+        var game = GameState;
+        if (game == null || game.pods == null || string.IsNullOrWhiteSpace(podKey) || podKey.Length > 64 ||
+            !TryParsePodKey(podKey, out var parsed) || parsed != id || game.pods.ContainsKey(podKey))
+        {
+            DiagLog.LogDiagnostic("pod", "model-missing", $"pod={id}; key={podKey}");
+            return;
+        }
+
+        try
+        {
+            var model = game.InitializeTreasurePodModel(podKey);
+            if (model == null)
+                return;
+            ModelKeys[id] = podKey;
+            DiagLog.LogDiagnostic("pod", "model-created", $"pod={id}; key={podKey}");
+        }
+        catch (Exception ex)
+        {
+            OwnedLog.LogWarning($"Could not create the model of Treasure Pod {id}: {ex.Message}");
+        }
     }
 
     /// <summary>Host: the delegated guest could not activate; free the pod for the next request.</summary>
@@ -606,6 +645,7 @@ internal static partial class NetworkTreasurePodManager
     internal static void PopulateInitialRewardSnapshot(InitialTreasurePodsPacket packet)
     {
         packet.RewardsByPod.Clear();
+        var unobserved = 0;
 
         foreach (var (podId, state) in packet.TreasurePods)
         {
@@ -616,9 +656,8 @@ internal static partial class NetworkTreasurePodManager
             {
                 if (!TryGetLoadedPod(podId, out var pod))
                 {
-                    OwnedLog.LogWarning(
-                        $"Treasure pod {podId} is already open but was never observed by this session and is not loaded; " +
-                        "its configured per-player rewards cannot be reconstructed for the join snapshot.");
+                    // Normal for pods opened in earlier sessions: the open state still travels, only the popup data is unknown.
+                    unobserved++;
                     continue;
                 }
 
@@ -633,6 +672,10 @@ internal static partial class NetworkTreasurePodManager
             if (snapshotRewards.HasSupportedRewards)
                 packet.RewardsByPod[podId] = snapshotRewards;
         }
+
+        // 2026-12-18: was one warning per pod on every join (15+ lines each time); the state was never affected.
+        if (unobserved > 0)
+            DiagLog.LogDiagnostic("pod", "join-rewards-unknown", $"pods={unobserved}");
     }
 
     private static void OpenOnHost(Il2Cpp.TreasurePod pod, int id)

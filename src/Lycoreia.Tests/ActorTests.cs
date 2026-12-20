@@ -323,6 +323,15 @@ namespace Lycoreia.Tests
                 var r = new ActorRig(2); var e = r.HostActor(53, r.HostId); r.Share(e); int seen = 0; r.G[1].s.Node.PacketSeen += (t, b, p, sent) => { if (!sent && t == r.G[1].s.Node.Registry.Get<ActorTransfer>().Id) seen++; };
                 r.G[0].sync.SendInterest(r.G[0].sync.Table.Get(53), 12); r.Step(400); T.Eq(0, seen); T.Eq(1, r.HostSync.Arbiter.TrackedActors);
             });
+            T.Test("transfer/interest claims are sent at most once a second per actor", () =>
+            {
+                var r = new ActorRig(2); var e = r.HostActor(54, r.HostId); r.Share(e); int sent = 0; var g = r.G[0];
+                g.s.Node.PacketSeen += (t, b, p, s) => { if (s && t == g.s.Node.Registry.Get<ActorTransfer>().Id) sent++; };
+                for (int i = 0; i < 5; i++) g.sync.SendInterest(g.sync.Table.Get(54), 12);
+                r.Step(400); T.Eq(1, sent, "five claims in one frame: one message");
+                r.Step(700); g.sync.SendInterest(g.sync.Table.Get(54), 10); r.Step(100); T.Eq(2, sent, "a second later: sent again");
+                T.Eq(1, r.HostSync.Arbiter.TrackedActors);
+            });
             T.Test("update/only from the owner, epoch ordered, relayed once", () =>
             {
                 var r = new ActorRig(2); var e = r.HostActor(60, r.G[0].s.LocalId); r.Share(e); e.Epoch = 3; foreach (var g in r.G) g.sync.Table.Get(60).Epoch = 3;
@@ -451,7 +460,7 @@ namespace Lycoreia.Tests
             T.Test("spawn/leader backoff animal guard chicken cap", () =>
             {
                 T.Eq("HOST", SpawnLeader.Leader("HOST", true, new[] { "A", "B" })); T.Eq("A", SpawnLeader.Leader("HOST", false, new[] { "B", "A" })); T.True(SpawnLeader.Leader("HOST", false, new string[0]) == null);
-                var b = new SpawnBackoff(); b.NoteLocalSpawn(1, new Vec3(10, 0, 0), 100, true); T.True(b.OnHostRefusal(1, 102)); T.True(b.Blocks(new Vec3(70, 0, 0), 110), "within 80 m"); T.True(!b.Blocks(new Vec3(100, 0, 0), 110)); T.True(!b.Blocks(new Vec3(10, 0, 0), 165), "60 s later");
+                var b = new SpawnBackoff(); b.NoteLocalSpawn(1, new Vec3(10, 0, 0), 100, true); T.True(b.OnHostRefusal(1, 102)); T.True(b.Blocks(new Vec3(70, 0, 0), 110), "within 80 m"); T.True(!b.Blocks(new Vec3(100, 0, 0), 110)); T.True(!b.Blocks(new Vec3(70, 0, 0), 110, SpawnClass.Item), "items (plorts, produce) never wait"); T.True(b.Blocks(new Vec3(70, 0, 0), 110, SpawnClass.Slime) && b.Blocks(new Vec3(70, 0, 0), 110, SpawnClass.Animal), "wild slimes and animals wait"); T.True(!b.Blocks(new Vec3(10, 0, 0), 165), "60 s later");
                 b.NoteLocalSpawn(2, new Vec3(15, 0, 0), 200, true); T.True(!b.OnHostRefusal(2, 201) || b.Zones <= 2); b.NoteLocalSpawn(3, new Vec3(500, 0, 0), 300, true); T.True(!b.OnHostRefusal(3, 306), "only fresh spawns (5 s) count");
                 b.NoteLocalSpawn(4, new Vec3(900, 0, 0), 400, false); T.True(!b.OnHostRefusal(4, 401), "only wild spawns"); for (int i = 0; i < 400; i++) b.NoteLocalSpawn(1000 + i, Vec3.Zero, 500, true); T.True(b.Recent <= SpawnBackoff.MaxRecent);
                 var g = new AnimalSpawnerGuard(); T.Eq(10, g.Allowed(1, SpawnClass.Animal, 10, 0, 0, false, true)); T.Eq(0, g.Allowed(1, SpawnClass.Animal, 3, 0, 1, false, true), "10 per 60 s"); T.Eq(3, g.Allowed(1, SpawnClass.Animal, 3, 0, 61, false, true));

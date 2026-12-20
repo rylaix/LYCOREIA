@@ -7,6 +7,7 @@ using Il2Cpp;
 using Il2CppMonomiPark.SlimeRancher.DataModel;
 using Il2CppMonomiPark.SlimeRancher.Economy;
 using Il2CppMonomiPark.SlimeRancher.Pedia;
+using Lycoreia.Domain;
 using Lycoreia.Net;
 using Lycoreia.Net.Messages;
 using Lycoreia.Snapshot;
@@ -156,6 +157,7 @@ namespace Lycoreia.Game.World
             InitPedia(s, snap); InitClock(s, snap); InitCurrency(s); InitGordos(s, snap);
             Events = new EventSync(s, snap); EventAdapter.Install(Events, s);
             Upgrades = UpgradeAdapter.Install(s, snap);
+            ComponentAdapter.Install(s, snap);
             InitStageB2(s, snap);
             s.ClientDisconnected += _ => ClearCaches(); s.ServerStarted += ClearCaches;
         }
@@ -354,8 +356,12 @@ namespace Lycoreia.Game.World
             {
                 var model = GameState.Model;
                 if (model?.gordos == null || !model.gordos.TryGetValue(id, out var gm) || gm == null || !ActorTypes.TryGetType(foodType, out var food)) return 0;
-                var definition = (gm.gameObj != null ? gm.gameObj.GetComponent<GordoEat>()?.SlimeDefinition : null) ?? gm.identifiableType?.TryCast<SlimeDefinition>();
-                if (definition?.Diet?.EatMap == null || food == null) return 0;
+                var definition = GordoDiet(gm);
+                if (definition?.Diet?.EatMap == null || food == null)
+                {
+                    Mod.Diagnostics?.Record("world", "gordo-feed-no-diet", $"id={id}; food={foodType}; loaded={gm.gameObj != null}; gordo-type={gm.identifiableType?.name}");
+                    return 0;
+                }
                 foreach (var entry in definition.Diet.EatMap)
                     if (entry?.EatsIdent != null && entry.EatsIdent.ReferenceId == food.ReferenceId) return Math.Max(0, entry.NumToProduce());
                 return 0;
@@ -372,7 +378,7 @@ namespace Lycoreia.Game.World
                     foreach (var kv in g.gordos)
                     {
                         var gm = kv.Value; if (gm == null) continue; int type = ActorTypes.IdOf(gm.identifiableType);
-                        Gordos.Seed(kv.Key, gm.targetCount, type, gm.gordoEatCount, gm.HasPopped());
+                        Gordos.Seed(kv.Key, gm.targetCount, type, gm.gordoEatCount, gm.HasPopped(), gm.gordoSeen);
                         if (!gm.HasPopped() && gm.targetCount > 0 && gm.gordoEatCount >= gm.targetCount)
                             Gordos.HostLocal(kv.Key, gm.gordoEatCount, gm.targetCount, type, false);
                     }
@@ -386,7 +392,7 @@ namespace Lycoreia.Game.World
                 {
                     var gm = kv.Value; if (gm == null) continue;
                     int type = ActorTypes.IdOf(gm.identifiableType);
-                    Gordos.Seed(kv.Key, gm.targetCount, type, gm.gordoEatCount, gm.HasPopped());
+                    Gordos.Seed(kv.Key, gm.targetCount, type, gm.gordoEatCount, gm.HasPopped(), gm.gordoSeen);
                     m.Items.Add(new GordoRecord { Id = kv.Key, Eaten = gm.gordoEatCount, Required = gm.targetCount, Type = type, WasSeen = gm.gordoSeen, Popped = gm.HasPopped(), ActiveRewards = new List<int>() });
                 }
                 ctx.Send(m);
@@ -396,13 +402,26 @@ namespace Lycoreia.Game.World
                 foreach (var r in m.Items)
                 {
                     int required = r.Required > 0 ? r.Required : (Gordos.Gordos.TryGetValue(r.Id, out var known) ? known.Required : 0);   // a guest never takes a 0 target from a snapshot
-                    Gordos.Seed(r.Id, required, r.Type, r.Eaten, r.Popped); ApplyGordo(r.Id, Gordos.Gordos[r.Id]);
+                    Gordos.Seed(r.Id, required, r.Type, r.Eaten, r.Popped, r.WasSeen); ApplyGordo(r.Id, Gordos.Gordos[r.Id]);
                 }
             });
+        }
+        /// <summary>
+        /// The slime whose diet a Gordo eats by. Loaded: its GordoEat. Not loaded on this seat (the host far away while a guest feeds it):
+        /// GordoModel.identifiableType is the Gordo's own type (restored by GordoModel.Push from the save), not a SlimeDefinition, so read
+        /// the GordoEat on that type's prefab instead. Without this the host counted no food and refused every remote feed and the burst.
+        /// </summary>
+        static SlimeDefinition GordoDiet(GordoModel gm)
+        {
+            if (gm == null) return null;
+            try { var loaded = gm.gameObj != null ? gm.gameObj.GetComponent<GordoEat>()?.SlimeDefinition : null; if (loaded != null) return loaded; } catch { }
+            try { var own = gm.identifiableType?.TryCast<SlimeDefinition>(); if (own?.Diet?.EatMap != null) return own; } catch { }
+            try { var prefab = gm.identifiableType?.prefab; var eat = prefab != null ? prefab.GetComponentInChildren<GordoEat>(true) : null; return eat?.SlimeDefinition; } catch { return null; }
         }
         static void ApplyGordo(string id, GordoSync.State st)
         {
             if (string.IsNullOrEmpty(id) || st == null) return;
+            bool rewardAttempted = false;
             try
             {
                 var g = GameState.Model;
@@ -440,10 +459,24 @@ namespace Lycoreia.Game.World
                             // Native immediate completion emits the event, grants rewards and
                             // removes the live Gordo. Only the host can grant rewards.
                             _gordoBurstsStarted.Add(id);
+                            rewardAttempted = Mod.IsHost && GordoRewards.HasPending(id);
                             eat.ImmediateReachedTarget();
+                            if (Mod.IsHost && GordoRewards.HasPending(id) && !GordoRewards.IsUncertain(id))
+                                GordoRewards.Complete(id);
                         }
                         else if (Mod.IsHost && GordoRewards.HasPending(id) && eat._rewards != null)
-                            eat._rewards.GiveRewards();
+                        {
+                            var rewards = eat._rewards;
+                            if (rewards._eat != null)
+                            {
+                                rewardAttempted = true;
+                                rewards.GiveRewards();
+                                // The native component can run before its GordoEat reference is set,
+                                // so the GiveRewards hook may not have an id to complete in the ledger.
+                                // This model key is authoritative for the queued payout either way.
+                                if (!GordoRewards.IsUncertain(id)) GordoRewards.Complete(id);
+                            }
+                        }
                         gm.gordoEatCount = -1;
                         if (gm.gameObj != null && gm.gameObj.activeSelf) gm.gameObj.SetActive(false);
                         if (Mod.IsHost && GordoRewards.HasPending(id)) QueueGordo(id, st, "rewards");
@@ -451,11 +484,15 @@ namespace Lycoreia.Game.World
                         Mod.Diagnostics?.Record("world", "gordo-burst-applied", $"id={id}; eaten={eaten}; required={gm.targetCount}; already={eat.HasPopped()}");
                     }
                     else if (gm.gameObj != null && !gm.gameObj.activeSelf) gm.gameObj.SetActive(true);              // alive on the host: re-activate
+                    // The game marks a gordo seen when it is first fed (set_GordoEatenCount); a shared feed or snapshot carries that
+                    // to every map. Written as a field: GordoModel.SetSeen shares its native body with 33 other setters.
+                    if (!st.Popped && st.Seen && !gm.gordoSeen) gm.gordoSeen = true;
                 }
                 if (!st.Popped) _pendingGordos.Remove(id);
             }
             catch (Exception e)
             {
+                if (rewardAttempted) GordoRewards.Fail(id, null);
                 QueueGordo(id, st, "apply-failed");
                 Mod.Diagnostics?.Record("world", "gordo-apply-failed", $"id={id}; popped={st.Popped}; completion-started={_gordoBurstsStarted.Contains(id)}; error={e.GetType().Name}");
                 Rl.Warn("gordo-apply", "gordo apply failed: " + e.Message);
@@ -541,7 +578,7 @@ namespace Lycoreia.Game.World
                     Switches.RetryPending(); Doors.RetryPending(); Slots.RetryPending();
                     Depositors.RetryPending(); Barriers.RetryPending();
                 }
-            PumpTime(now); PumpCurrency(now); PumpStageB2(now); EventAdapter.Pump(); PumpPedia(); PumpGordos();
+            PumpTime(now); PumpCurrency(now); PumpStageB2(now); EventAdapter.Pump(); PumpPedia(); PumpGordos(); ComponentRecovery.Pump(now);
             }
         }
     }

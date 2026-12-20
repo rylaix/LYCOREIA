@@ -151,9 +151,12 @@ namespace Lycoreia.Game.World
     [HarmonyPatch(typeof(GordoEat), nameof(GordoEat.ReachedTarget))]
     static class GordoReachedTargetHook
     {
-        static bool Prefix(ref Il2CppSystem.Collections.IEnumerator __result)
+        static bool Prefix(GordoEat __instance, ref Il2CppSystem.Collections.IEnumerator __result)
         {
             if (!WH.On || Applying.Active) return true;
+            bool snared = __instance != null && __instance.SnareModel != null;
+            bool hostSharesScene = Mod.IsGuest && Lycoreia.Game.ActorRuntime.HostSharesScene();
+            if (Lycoreia.World.SnareRules.MayRunNativeBurstCoroutine(Mod.IsNetworkActive, Mod.IsHost, hostSharesScene, snared, false)) return true;
             __result = new Il2CppSystem.Collections.ArrayList().GetEnumerator();
             return false;
         }
@@ -161,7 +164,14 @@ namespace Lycoreia.Game.World
     [HarmonyPatch(typeof(GordoEat), nameof(GordoEat.ImmediateReachedTarget))]
     static class GordoImmediateTargetHook
     {
-        static bool Prefix() => !Mod.IsGuest || Applying.Active;
+        static bool Prefix(GordoEat __instance)
+        {
+            if (!WH.On || Applying.Active) return true;
+            bool snared = __instance != null && __instance.SnareModel != null;
+            if (!snared) return !Mod.IsGuest;                                     // a free gordo bursts on the host as before (ledger path)
+            bool hostSharesScene = Mod.IsGuest && Lycoreia.Game.ActorRuntime.HostSharesScene();
+            return Lycoreia.World.SnareRules.MayRunNativeBurstCoroutine(Mod.IsNetworkActive, Mod.IsHost, hostSharesScene, snared, false);
+        }
     }
     /// <summary>Native GiveRewards runs only on the reward authority (the host), at most once per gordo (begin/complete/abort ledger).</summary>
     [HarmonyPatch(typeof(GordoRewardsBase), nameof(GordoRewardsBase.GiveRewards))]

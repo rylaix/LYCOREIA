@@ -30,7 +30,7 @@ public sealed partial class RemoteAvatar
     private static readonly HumanBodyBones[] LeftThumb =
         { HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal };
 
-    private static readonly float[] FingerJointShare = { 0.8f, 1f, 0.7f };
+    private static readonly float[] FingerJointShare = { .8f, .79f, .60f };
 
     private Transform?[][] leftFingerBones = Array.Empty<Transform?[]>();
     private Quaternion[][] leftFingerRest = Array.Empty<Quaternion[]>();
@@ -154,7 +154,7 @@ public sealed partial class RemoteAvatar
     }
 
     /// <summary>Curls the left fingers across the palm (rig independent: axes are measured from the hand).</summary>
-    private void ApplyLeftFingers(float curl, float wristTwist, float indexCurl = -1f)
+    private void ApplyLeftFingers(float curl)
     {
         if (leftFingerBones.Length == 0 || !leftHand)
             return;
@@ -164,20 +164,25 @@ public sealed partial class RemoteAvatar
         if (!index || !little)
             return;
 
-        if (Mathf.Abs(wristTwist) > 0.01f && leftArmLower)
-            leftHand!.rotation = Quaternion.AngleAxis(wristTwist, leftHand.position - leftArmLower!.position) *
-                                 leftHand.rotation;
-
         var across = (index!.position - little!.position).normalized * AvatarPose.FingerCurlSign;
+        var hold = Hold;
+        bool gripping = hold != null && hold.HandleRadius > 0;
+        var hinge = gripping ? -hold!.HandleAxis * AvatarPose.FingerCurlSign : across;
         for (var f = 0; f < leftFingerBones.Length; f++)
         {
+            float fingerCurl = curl * (f switch
+            {
+                0 => AvatarPose.ForeGripIndexShare,
+                2 => AvatarPose.ForeGripRingShare,
+                3 => AvatarPose.ForeGripLittleShare,
+                _ => AvatarPose.ForeGripCurlShare
+            });
             for (var j = 0; j < leftFingerBones[f].Length; j++)
             {
                 var bone = leftFingerBones[f][j];
                 if (!bone) continue;
                 bone!.localRotation = leftFingerRest[f][j];
-                var fingerCurl = f == 0 && indexCurl >= 0f ? indexCurl : curl; // -1 = same as the others
-                bone.rotation = Quaternion.AngleAxis(fingerCurl * FingerJointShare[j], across) * bone.rotation;
+                bone.rotation = Quaternion.AngleAxis(fingerCurl * FingerJointShare[j], hinge) * bone.rotation;
             }
         }
 
@@ -185,6 +190,27 @@ public sealed partial class RemoteAvatar
         if (UnityEngine.Time.frameCount % 120 == 0)
             OwnedLog.LogMessage($"[test-avatar] finger curl={curl:F0} index1={index.localEulerAngles} across={across}");
 #endif
+        if (gripping && leftThumbBones.Length == 3 && leftThumbBones[0] && leftThumbBones[1] && leftThumbBones[2])
+        {
+            // The thumb lies on the rear tangent of the cylinder, opposite the fingertips.
+            for (int j = 0; j < 3; j++) leftThumbBones[j]!.localRotation = leftThumbRest[j];
+            float radius = hold!.HandleRadius;
+            var back = hold.HandlePoint - hold.HandleForward * (radius * 1.24f);
+            var up = Vector3.Cross(hold.HandleAxis, hold.HandleForward);
+            float weight = Mathf.Clamp01(curl / Mathf.Max(1f, AvatarPose.FingerGripCurl)) *
+                AvatarPose.ForeGripThumbShare;
+            for (int j = 0; j < 2; j++)
+            {
+                var joint = leftThumbBones[j]!;
+                var toNext = leftThumbBones[j + 1]!.position - joint.position;
+                var target = back - hold.HandleAxis * (radius * (j == 0 ? 1.65f : 1.2f))
+                    + up * (radius * (j == 0 ? .55f : -.4f));
+                var correction = Quaternion.FromToRotation(toNext, target - joint.position);
+                joint.rotation = Quaternion.Slerp(Quaternion.identity, correction, weight) * joint.rotation;
+            }
+            return;
+        }
+
         var middle = leftFingerBones[1][1] ? leftFingerBones[1][1]!.position : index.position;
         var thumbAxis = Vector3.Cross(across, middle - leftHand!.position).normalized * AvatarPose.ThumbCurlSign;
         for (var j = 0; j < leftThumbBones.Length; j++)

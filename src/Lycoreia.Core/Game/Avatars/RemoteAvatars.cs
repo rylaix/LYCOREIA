@@ -203,6 +203,10 @@ namespace Lycoreia.Game.Avatars
     {
         public readonly string PlayerId; public string Name; public readonly GameObject Root; public readonly Transform transform;
         internal readonly Animator animator; readonly Transform _labelRoot; string _tagName;   // the nametag is an overlay label (Owned/Ui/WorldLabels), _labelRoot only anchors it above the head
+        internal readonly AvatarActions Actions = new();
+        readonly AvatarTurn turn = new();
+        readonly AvatarSmoother cameraAim = new();
+        internal float MotionSpeed = 1;
         public readonly AvatarSmoother Smoother = new AvatarSmoother();
         public Vector3 MapPosition;
         public int SceneGroup = -1; public bool HasState; public bool Moving, Sprinting; public int Airborne; public float MoveX, MoveZ, SpeedX, SpeedZ;
@@ -269,6 +273,7 @@ namespace Lycoreia.Game.Avatars
         {
             MapPosition = new Vector3(u.Position.X, u.Position.Y, u.Position.Z);
             Smoother.Push(now, u.Position, u.BodyYaw, u.LookPitch);
+            cameraAim.Push(now, default, u.LookYaw, u.LookPitch);
             SceneGroup = u.SceneGroup; Moving = u.Moving; Sprinting = u.Sprinting; Airborne = u.Airborne; MoveX = u.MoveX; MoveZ = u.MoveZ; SpeedX = u.SpeedX; SpeedZ = u.SpeedZ; HasState = true;
         }
 
@@ -279,9 +284,20 @@ namespace Lycoreia.Game.Avatars
             if (visible != _shown) { _shown = visible; Root.SetActive(visible); if (!visible) { _look?.Hidden(); Lycoreia.Owned.Components.UI.WorldLabels.Remove("p:" + PlayerId); } }   // toggled only on change (never per frame)
             TickGadgetGhost(now, visible);
             if (!visible) return;
+            dt *= MotionSpeed;
+            // Render one sender interval behind to interpolate through uneven arrivals.
+            cameraAim.Step(now - AvatarSmoother.DefaultPeriod, dt);
             Smoother.Step(now, dt); var p = Smoother.Position;
-            transform.SetPositionAndRotation(new Vector3(p.X, p.Y, p.Z), Quaternion.Euler(0, Smoother.Yaw, 0));
+            turn.Step(Smoother.Yaw, cameraAim.Yaw, Moving || Airborne != 0, MoveX, dt, _look?.Stance);
+            transform.SetPositionAndRotation(new Vector3(p.X, p.Y, p.Z), Quaternion.Euler(0, turn.Hips, 0));
             EnsureRig(now); ApplyLayers(cam);
+#if LYCOREIA_TEST
+            if (TraceVac && Hold != null && Hold.Ready && now >= nextVacTrace)
+            {
+                nextVacTrace = now + .1;
+                Log.Info($"[vac-axis] id={PlayerId} pumpT={Hold.Mechanism.SwitchTime:F3} pumpZ={Hold.Mechanism.Travel:F5} pumpM={Hold.Mechanism.Metres:F5} shotT={Hold.Mechanism.ShotTime:F3} coilDeg={Hold.Mechanism.Angle:F2} spiral={Hold.Mechanism.Color:F4} handleM={Hold.AxisDistance:F5} fingerDeg={Hold.FingerAngle:F2} palmDeg={Hold.PalmAngle:F2} curlDeg={Hold.CurlAngle:F2} lookDeg={Hold.AimError:F3} upDot={Hold.UpDot:F3} nozzleM={Suction?.NozzleGap ?? -1:F5} coneDeg={Suction?.AxisError ?? -1:F3}");
+            }
+#endif
             if (animator != null) DriveAnimator();
             if (cam != null && _labelRoot != null)
             {
@@ -291,23 +307,60 @@ namespace Lycoreia.Game.Avatars
         }
         static readonly RateLimitedLog Rl = new RateLimitedLog(null, 10_000);
 
-        /// <summary>LateUpdate, after the animator wrote this frame's pose: the procedural rigs (kick, idle, fingers) pose bones on top of it.</summary>
+#if LYCOREIA_TEST
+        static readonly bool TraceVac = Environment.GetEnvironmentVariable("LYCOREIA_TEST_VAC_AXIS") == "1";
+        double nextVacTrace;
+#endif
+        internal Lycoreia.Owned.Components.FX.RemoteVacuumSuctionFX Suction;
+        internal VacHold Hold => _look?.Hold;
+
+        /// <summary>
+        /// Applies foot placement to the animator pose and updates kick dynamics before the upper body.
+        /// The look rig aims the vac and both hands. The owned rigs apply the kick and idle finger poses.
+        /// Captures the resulting pose before attaching the suction cone to the nozzle.
+        /// </summary>
         public void LateTick(float dt)
         {
             if (!_shown || !_rigReady || Root == null) return;
-            try { _look?.Pose(Smoother.Pitch, dt); } catch (Exception e) { Rl.Warn("avatar-look", "avatar look rig: " + e.Message); }
+            Actions.Step(dt * MotionSpeed);
+            try
+            {
+                _look?.Begin(turn, !Moving && Airborne == 0, dt * MotionSpeed);
+                UpdateKickDynamics();
+                _look?.Pose(cameraAim.Yaw, cameraAim.Pitch, turn, Actions, dt * MotionSpeed);
+            }
+            catch (Exception e) { Rl.Warn("avatar-look", "avatar look rig: " + e.Message); }
             try { OwnedTick(dt); } catch (Exception e) { Rl.Warn("avatar-owned", "avatar rig: " + e.Message); }
-            try { _look?.PoseLeft(); } catch (Exception e) { Rl.Warn("avatar-owned", "avatar rig: " + e.Message); }
+            _look?.Capture();
+            if (Suction)
+            {
+                try { Suction.PoseAfterAvatar(); }
+                catch (Exception e) { Rl.Warn("avatar-cone", "avatar cone: " + e.Message); }
+            }
+#if LYCOREIA_TEST
+            if (TraceVac || VacPartTrace.Enabled || PlayerId == "TEST_AVATAR")
+            {
+                Hold?.SampleFingers();
+                Hold?.Mechanism.Measure(Actions.Vac, dt * MotionSpeed);
+                if (VacPartTrace.Enabled && Hold != null && Hold.Ready)
+                    VacPartTrace.Remote(PlayerId, Hold, Suction?.NozzleGap ?? -1);
+            }
+            if (PlayerId == "TEST_AVATAR") _look?.Sample(turn);
+#endif
         }
 
         // BeaBody_controller parameters (logged from the game, [anim-probe] 2026-11-02): HorizontalMovement, ForwardMovement, Yaw, Height
         // (floats), Moving, Sprinting (bools), AirborneState (int), HorizontalSpeed, ForwardSpeed (floats). The sender mirrors its own
-        // animator's values, so they are written as received. Only parameters the controller has are written.
+        // animator's values. Only parameters the controller has are written.
         void DriveAnimator()
         {
             try
             {
                 if (animator.runtimeAnimatorController == null || !animator.enabled) return;
+                // Express sender-local locomotion in the lagging hips' frame.
+                var offset = Quaternion.AngleAxis(Smoother.Yaw - turn.Hips, Vector3.up);
+                var input = offset * new Vector3(MoveX, 0, MoveZ);
+                var velocity = offset * new Vector3(SpeedX, 0, SpeedZ);
                 foreach (var prm in AnimatorBindings.For(animator))
                 {
                     switch (prm.name)
@@ -315,10 +368,10 @@ namespace Lycoreia.Game.Avatars
                         case "Moving": if (prm.type == AnimatorControllerParameterType.Bool) animator.SetBool(prm.nameHash, Moving); break;
                         case "Sprinting": if (prm.type == AnimatorControllerParameterType.Bool) animator.SetBool(prm.nameHash, Sprinting); break;
                         case "AirborneState": if (prm.type == AnimatorControllerParameterType.Int) animator.SetInteger(prm.nameHash, Airborne); break;
-                        case "HorizontalMovement": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, MoveX, 0.08f, Time.unscaledDeltaTime); break;
-                        case "ForwardMovement": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, MoveZ, 0.08f, Time.unscaledDeltaTime); break;
-                        case "HorizontalSpeed": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, SpeedX, 0.08f, Time.unscaledDeltaTime); break;
-                        case "ForwardSpeed": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, SpeedZ, 0.08f, Time.unscaledDeltaTime); break;
+                        case "HorizontalMovement": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, input.x, 0.08f, Time.unscaledDeltaTime); break;
+                        case "ForwardMovement": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, input.z, 0.08f, Time.unscaledDeltaTime); break;
+                        case "HorizontalSpeed": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, velocity.x, 0.08f, Time.unscaledDeltaTime); break;
+                        case "ForwardSpeed": if (prm.type == AnimatorControllerParameterType.Float) animator.SetFloat(prm.nameHash, velocity.z, 0.08f, Time.unscaledDeltaTime); break;
                     }
                 }
             }
@@ -391,7 +444,15 @@ namespace Lycoreia.Game.Avatars
         sealed class LatePump : IFramePump
         {
             public string Name => "avatars-late";
-            public void Pump() { if (All.Count == 0) return; float dt = Time.unscaledDeltaTime; foreach (var a in All.Values) a.LateTick(dt); }
+            public void Pump()
+            {
+                if (All.Count == 0) return;
+                float dt = Time.unscaledDeltaTime;
+                foreach (var a in All.Values) a.LateTick(dt);
+#if LYCOREIA_TEST
+                if (VacPartTrace.Enabled) VacPartTrace.Local();
+#endif
+            }
         }
         public const double SendEvery = 0.05; double _nextSend; PlayerUpdate _out = new PlayerUpdate();
         static readonly RateLimitedLog Rl = new RateLimitedLog(null, 10_000);
@@ -401,6 +462,7 @@ namespace Lycoreia.Game.Avatars
         {
             var r = new RemoteAvatars(); Current = r; Sync = new PlayerSync(s, r, () => Time.unscaledTimeAsDouble);
             s.PlayerAdded += p => { if (p != null && p.Id != s.LocalId) r.Ensure(p.Id, p.Name); };
+            Sync.Thrust += id => { if (id != null && All.TryGetValue(id, out var a)) a.Actions.Jet(); };
             s.ProfileChanged += p => { if (p != null && All.TryGetValue(p.Id, out var av)) av.SetColourHex(p.ColourHex); };
             Mod.Snapshots?.Register(Lycoreia.Snapshot.SnapStep.VacPalettes, ctx => { foreach (var profile in s.KnownProfiles()) ctx.Send(profile); });
             s.PlayerRemoved += p => { if (p != null) r.Remove(p.Id); };
@@ -423,7 +485,11 @@ namespace Lycoreia.Game.Avatars
         public void ShowUpdate(PlayerUpdate u) { if (u.PlayerId != Mod.LocalId && (All.TryGetValue(u.PlayerId, out var a) || (a = Ensure(u.PlayerId, null)) != null)) a.Push(u, Time.unscaledTimeAsDouble); }
         public void ShowGadgetGhost(GadgetGhost g) { if (g?.PlayerId != null && g.PlayerId != Mod.LocalId && (All.TryGetValue(g.PlayerId, out var a) || (a = Ensure(g.PlayerId, null)) != null)) a.ShowGadgetGhost(g); }
         public void ShowPing(PlayerPing p) { if (p.PlayerId != null && All.TryGetValue(p.PlayerId, out var a)) { try { a.PlayPoint(new Vector3(p.Position.X, p.Position.Y, p.Position.Z)); } catch { } } PingShown?.Invoke(p); }
-        public void ShowFx(PlayerFx fx) => FxShown?.Invoke(fx);
+        public void ShowFx(PlayerFx fx)
+        {
+            if (fx.PlayerId != null && All.TryGetValue(fx.PlayerId, out var a)) a.Actions.Trigger(fx.Kind);
+            FxShown?.Invoke(fx);
+        }
         public void ApplyKick(PlayerKick k) { if (k.KickerId != null && All.TryGetValue(k.KickerId, out var a)) { try { a.PlayKick(); } catch (Exception e) { Rl.Warn("kick-anim", "kick animation: " + e.Message); } } KickApplied?.Invoke(k); }
         public bool TryActorPosition(long actorId, out Vec3 position) { var go = GameActorWorld.ObjectOf(actorId); if (go != null) { position = GameActorWorld.W(go.transform.position); return true; } position = default; return false; }
 
